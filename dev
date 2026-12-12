@@ -2,8 +2,8 @@
 # Development wrapper: every build/test tool runs inside podman.
 set -euo pipefail
 cd "$(dirname "$0")"
-IMAGE=gnome-backdrops-dev
-SHELL_IMAGE=gnome-backdrops-shell
+IMAGE=gnome-ext-backdrops-dev
+SHELL_IMAGE=gnome-ext-backdrops-shell
 UUID=gnome-backdrops@dmdamen.github.io
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 

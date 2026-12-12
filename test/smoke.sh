@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the gnome-backdrops-shell container: starts a headless GNOME Shell
+# Runs inside the gnome-ext-backdrops-shell container: starts a headless GNOME Shell
 # with two virtual monitors, checks the extension builds a spanned wallpaper, then
 # restarts with one monitor and checks the wallpaper is replaced.
 set -euo pipefail
@@ -20,7 +20,7 @@ sleep 1
 exec dbus-run-session -- bash -c '
 set -euo pipefail
 UUID='"$UUID"'
-gs() { gsettings --schemadir "$HOME/.local/share/gnome-shell/extensions/$UUID/schemas" "$1" org.gnome.shell.extensions.gnome-backdrops "${@:2}"; }
+gs() { gsettings --schemadir "$HOME/.local/share/gnome-shell/extensions/$UUID/schemas" "$1" org.gnome.shell.extensions.backdrops "${@:2}"; }
 gsettings set org.gnome.shell enabled-extensions "[\"$UUID\"]"
 gsettings set org.gnome.shell disable-extension-version-validation true
 gsettings set org.gnome.desktop.interface enable-animations false

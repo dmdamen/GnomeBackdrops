@@ -1,5 +1,5 @@
 # Headless GNOME Shell for smoke-testing the extension (see ./dev smoke).
-FROM localhost/gnome-backdrops-dev
+FROM localhost/gnome-ext-backdrops-dev
 RUN dnf install -y --setopt=install_weak_deps=False \
         gnome-shell gnome-extensions-app dconf mesa-dri-drivers dbus-daemon python3-dbusmock \
         libadwaita gtk4 \
