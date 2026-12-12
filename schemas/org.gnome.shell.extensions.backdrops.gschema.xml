@@ -6,10 +6,10 @@
       <summary>Image folder</summary>
       <description>Folder to pick background images from. Empty means the Pictures folder.</description>
     </key>
-    <key name="recursive" type="b">
-      <default>true</default>
-      <summary>Include subfolders</summary>
-      <description>Also pick images from folders inside the image folder.</description>
+    <key name="sources" type="as">
+      <default>['bing']</default>
+      <summary>Online sources</summary>
+      <description>Ids of the online sources whose images are downloaded into a subfolder of the image folder.</description>
     </key>
     <key name="interval" type="u">
       <range min="0" max="1440"/>
@@ -31,6 +31,11 @@
       <default>[]</default>
       <summary>Current images</summary>
       <description>Internal: the image shown on each monitor, left to right.</description>
+    </key>
+    <key name="next-download" type="x">
+      <default>0</default>
+      <summary>Next download</summary>
+      <description>Internal: Unix time in seconds of the next download from the online sources. Set it to 0 to download now.</description>
     </key>
     <key name="last-layout" type="s">
       <default>''</default>

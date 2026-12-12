@@ -26,6 +26,8 @@ gsettings set org.gnome.shell disable-extension-version-validation true
 gsettings set org.gnome.desktop.interface enable-animations false
 gsettings set org.gnome.desktop.notifications show-banners false
 gs set folder "$HOME/Wallpapers"
+# No downloads: keeps the image set fixed and the test offline.
+gs set sources "@as []"
 FAIL=0
 check() { if [ "$2" = "$3" ]; then echo "ok    $1: $2"; else echo "FAIL  $1: got [$2], want [$3]"; FAIL=1; fi; }
 ev() { gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "$1" | sed -E "s/^\(true, .(.*).\)$/\1/; s/\"//g"; }
@@ -64,11 +66,17 @@ if [ -n "${SCREENSHOT_DIR:-}" ]; then
   shot 0 0 2304 800 "$SCREENSHOT_DIR/desktop.png"
   # Seed the ignore list (including a missing file) so the screenshot shows the thumbnails.
   gs set ignored "[$(find "$HOME/Wallpapers" -type f | sort | head -3 | sed "s/.*/\"&\"/" | paste -sd,), \"/missing.jpg\"]"
+  # Show Bing turned on with a next download time; the extension is off so nothing downloads.
+  gnome-extensions disable "$UUID"; sleep 1
+  gs set next-download $(( $(date +%s) + 2 * 3600 ))
+  gs set sources "[\"bing\"]"
   WAYLAND_DISPLAY=wayland-0 gnome-extensions prefs "$UUID"; sleep 3
   geom=$(ev "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === \"Gnome Backdrops\"); const r = w.get_frame_rect(); [r.x, r.y, r.width, r.height].join(\" \")")
   echo "prefs geometry: $geom"
   shot $geom "$SCREENSHOT_DIR/settings.png"
   gs reset ignored
+  gs set sources "@as []"
+  gnome-extensions enable "$UUID"
 fi
 stop_shell
 
@@ -98,7 +106,7 @@ BEFORE=$(gs get current)
 ev "$IMG.get_children().at(-1).emit(\"clicked\", 1)" >/dev/null; sleep 2
 check "ignore button lists image" "$(gs get ignored)" "$BEFORE"
 check "ignored image replaced" "$( [ "$(gs get current)" != "$BEFORE" ] && echo yes)" yes
-check "menu shows thumbnail" "$(ev "$EXTOBJ._current._getMenuItems()[0].get_children()[1].get_theme_node().get_background_image() !== null")" true
+check "menu shows cached thumbnail" "$(ev "$EXTOBJ._current._getMenuItems()[0].get_children()[1].get_theme_node().get_background_image()?.get_path().includes(\"/thumbnails/large/\")")" true
 ev "$IND.menu.open(false); $IMG.get_children().at(-1).hover = true" >/dev/null; sleep 0.5
 check "ignore button tooltip" "$(ev "Main.uiGroup.get_children().filter(c => c.style_class === \"dash-label\" && c.visible).map(c => c.text).join()")" "Never show this image again"
 ev "$IMG.get_children().at(-1).hover = false; $IND.menu.close(false)" >/dev/null

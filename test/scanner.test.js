@@ -17,25 +17,20 @@ describe('listImages', () => {
     });
     afterEach(() => rmrf(dir));
 
-    it('lists only images directly in the folder when not recursive', async () => {
-        const files = await listImages(dir, false);
-        expect(files.sort()).toEqual([`${dir}/a.png`, `${dir}/b.jpg`]);
-    });
-
-    it('includes subfolders when recursive, skipping hidden entries', async () => {
-        const files = await listImages(dir, true);
+    it('includes subfolders, skipping hidden entries', async () => {
+        const files = await listImages(dir);
         expect(files.sort()).toEqual([
             `${dir}/a.png`, `${dir}/b.jpg`, `${dir}/sub/c.png`, `${dir}/sub/deeper/d.png`,
         ]);
     });
 
     it('rejects when the folder does not exist', async () => {
-        await expect(listImages(`${dir}/missing`, true)).toReject();
+        await expect(listImages(`${dir}/missing`)).toReject();
     });
 
     it('can be cancelled', async () => {
         const c = new Gio.Cancellable();
         c.cancel();
-        await expect(listImages(dir, true, c)).toReject();
+        await expect(listImages(dir, c)).toReject();
     });
 });

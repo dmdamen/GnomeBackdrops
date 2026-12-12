@@ -5,101 +5,7 @@ import {Controller, glibTimer} from '../lib/controller.js';
 import {canvasPlan, signature} from '../lib/layout.js';
 import {defaultFolder} from '../lib/folder.js';
 import {tempDir, rmrf, write} from './util.js';
-
-class FakeSettings {
-    constructor(values) {
-        this.values = {...values};
-    }
-
-    get_string(k) {
-        return this.values[k];
-    }
-
-    set_string(k, v) {
-        this.values[k] = v;
-    }
-
-    get_boolean(k) {
-        return this.values[k];
-    }
-
-    get_uint(k) {
-        return this.values[k];
-    }
-
-    set_uint(k, v) {
-        this._set(k, v);
-    }
-
-    set_boolean(k, v) {
-        this._set(k, v);
-    }
-
-    get_strv(k) {
-        return this.values[k];
-    }
-
-    set_strv(k, v) {
-        this.values[k] = v;
-    }
-
-    _set(k, v) {
-        this.values[k] = v;
-        for (const {signal, fn} of this.handlers?.values() ?? []) {
-            if (signal === `changed::${k}`)
-                fn();
-        }
-    }
-
-    connect(signal, fn) {
-        this.handlers ??= new Map();
-        this.nextId = (this.nextId ?? 0) + 1;
-        this.handlers.set(this.nextId, {signal, fn});
-        return this.nextId;
-    }
-
-    disconnect(id) {
-        expect(this.handlers.delete(id)).toBeTruthy();
-    }
-}
-
-class FakeTimer {
-    constructor() {
-        this.pending = new Map();
-        this.next = 1;
-    }
-
-    add(ms, fn) {
-        this.pending.set(this.next, {ms, fn});
-        return this.next++;
-    }
-
-    remove(id) {
-        expect(this.pending.delete(id)).toBeTruthy();
-    }
-
-    // Fires the only pending timer, or the one with the given delay.
-    fire(ms) {
-        const matching = [...this.pending].filter(([, t]) => ms === undefined || t.ms === ms);
-        expect(matching.length).toBe(1);
-        const [[id, {fn}]] = matching;
-        this.pending.delete(id);
-        return fn();
-    }
-
-    delays() {
-        return [...this.pending.values()].map(t => t.ms).sort((a, b) => a - b);
-    }
-}
-
-function deferred() {
-    let resolve, reject;
-    const promise = new Promise((res, rej) => {
-        resolve = res;
-        reject = rej;
-    });
-    return {promise, resolve, reject};
-}
+import {FakeSettings, FakeTimer, deferred} from './fakes.js';
 
 const readShown = dir => JSON.parse(new TextDecoder().decode(GLib.file_get_contents(`${dir}/shown.json`)[1]));
 const mon = (x, w = 1920, h = 1080) => ({x, y: 0, width: w, height: h, geometry_scale: 1});
@@ -112,7 +18,7 @@ describe('Controller', () => {
     beforeEach(() => {
         dir = tempDir();
         monitors = ONE;
-        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'interval': 0, 'paused': false, 'current': [], 'ignored': [], 'last-layout': ''});
+        settings = new FakeSettings({'folder': '/pics', 'interval': 0, 'paused': false, 'current': [], 'ignored': [], 'last-layout': ''});
         background = new FakeSettings({'picture-uri': 'file:///old.jpg', 'picture-uri-dark': 'file:///old.jpg', 'picture-options': 'zoom'});
         timer = new FakeTimer();
         calls = {list: [], compose: []};
@@ -163,7 +69,6 @@ describe('Controller', () => {
         await timer.fire();
         expect(calls.list.length).toBe(1);
         expect(calls.list[0][0]).toBe('/pics');
-        expect(calls.list[0][1]).toBe(true);
         const [plan, files, out, cancellable] = calls.compose[0];
         expect(plan).toEqual(canvasPlan(ONE));
         expect(files).toEqual(['/pics/c.jpg', '/pics/b.jpg', '/pics/a.jpg']);
@@ -196,11 +101,9 @@ describe('Controller', () => {
 
     it('uses the default folder when none is set', async () => {
         settings.values.folder = '';
-        settings.values.recursive = false;
         controller.start();
         await timer.fire();
         expect(calls.list[0][0]).toBe(defaultFolder());
-        expect(calls.list[0][1]).toBe(false);
     });
 
     it('ignores an empty monitor list', async () => {

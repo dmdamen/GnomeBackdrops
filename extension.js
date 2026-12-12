@@ -7,7 +7,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import Soup from 'gi://Soup?version=3.0';
 import {Controller} from './lib/controller.js';
+import {Downloader, soupFetch} from './lib/downloader.js';
+import {thumbnailUri} from './lib/thumbnails.js';
 
 export default class BackdropsExtension extends Extension {
     enable() {
@@ -23,15 +26,23 @@ export default class BackdropsExtension extends Extension {
         this._buildIndicator();
         // Also catches layout changes made while the extension was off (logout, lock screen).
         this._controller.start();
+        this._session = new Soup.Session({user_agent: 'GnomeBackdrops', timeout: 60});
+        this._downloader = new Downloader({settings: this._settings, fetch: soupFetch(this._session)});
+        this._downloader.start();
     }
 
     disable() {
+        this._previews?.cancel();
         this._settingsIds.forEach(id => this._settings.disconnect(id));
         this._indicator.destroy();
         this._indicator = null;
         Main.layoutManager.disconnect(this._monitorsChangedId);
         this._controller.stop();
         this._controller = null;
+        this._downloader.stop();
+        this._downloader = null;
+        this._session.abort();
+        this._session = null;
         this._settings = null;
     }
 
@@ -65,6 +76,8 @@ export default class BackdropsExtension extends Extension {
     }
 
     _updateCurrent() {
+        this._previews?.cancel();
+        this._previews = new Gio.Cancellable();
         this._current.removeAll();
         this._settings.get_strv('current').forEach((path, index) =>
             this._current.addMenuItem(this._imageItem(path, index)));
@@ -75,11 +88,14 @@ export default class BackdropsExtension extends Extension {
     _imageItem(path, index) {
         const name = GLib.path_get_basename(path);
         const item = new PopupMenu.PopupBaseMenuItem();
-        const uri = Gio.File.new_for_path(path).get_uri();
-        item.add_child(new St.Widget({
-            style: `width: 128px; height: 72px; border-radius: 6px;
-                background-image: url("${uri.replace(/["\\]/g, '\\$&')}"); background-size: cover;`,
-        }));
+        const preview = new St.Widget({style: 'width: 128px; height: 72px; border-radius: 6px;'});
+        item.add_child(preview);
+        thumbnailUri(path, this._previews).then(thumb => {
+            preview.style += `background-image: url("${thumb.replace(/["\\]/g, '\\$&')}"); background-size: cover;`;
+        }).catch(e => {
+            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.warn(`Backdrops: no preview for ${path}: ${e.message}`);
+        });
         item.accessible_name = name;
         item.add_child(new St.Widget({x_expand: true}));
         item.add_child(this._iconButton('view-refresh-symbolic', 'New image',
@@ -88,7 +104,7 @@ export default class BackdropsExtension extends Extension {
             () => this._controller.ignore(index)));
         item.connect('activate', () => {
             try {
-                Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), global.create_app_launch_context(0, -1));
             } catch (e) {
                 Main.notifyError(`Could not open ${name}`, e.message);
             }
