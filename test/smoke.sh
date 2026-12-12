@@ -3,7 +3,7 @@
 # with two virtual monitors, checks the extension builds a spanned wallpaper, then
 # restarts with one monitor and checks the wallpaper is replaced.
 set -euo pipefail
-UUID=backdrops@dmdamen.github.io
+UUID=gnome-backdrops@dmdamen.github.io
 export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/xdg
 mkdir -p "$HOME" && mkdir -m 700 -p "$XDG_RUNTIME_DIR"
 EXT="$HOME/.local/share/gnome-shell/extensions/$UUID"
@@ -20,7 +20,7 @@ sleep 1
 exec dbus-run-session -- bash -c '
 set -euo pipefail
 UUID='"$UUID"'
-gs() { gsettings --schemadir "$HOME/.local/share/gnome-shell/extensions/$UUID/schemas" "$1" org.gnome.shell.extensions.backdrops "${@:2}"; }
+gs() { gsettings --schemadir "$HOME/.local/share/gnome-shell/extensions/$UUID/schemas" "$1" org.gnome.shell.extensions.gnome-backdrops "${@:2}"; }
 gsettings set org.gnome.shell enabled-extensions "[\"$UUID\"]"
 gsettings set org.gnome.shell disable-extension-version-validation true
 gsettings set org.gnome.desktop.interface enable-animations false
@@ -71,7 +71,7 @@ if [ -n "${SCREENSHOT_DIR:-}" ]; then
   gs set next-download $(( $(date +%s) + 2 * 3600 ))
   gs set sources "[\"bing\"]"
   WAYLAND_DISPLAY=wayland-0 gnome-extensions prefs "$UUID"; sleep 3
-  geom=$(ev "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === \"Gnome Backdrops\"); const r = w.get_frame_rect(); [r.x, r.y, r.width, r.height].join(\" \")")
+  geom=$(ev "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === \"Backdrops\"); const r = w.get_frame_rect(); [r.x, r.y, r.width, r.height].join(\" \")")
   echo "prefs geometry: $geom"
   shot $geom "$SCREENSHOT_DIR/settings.png"
   gs reset ignored

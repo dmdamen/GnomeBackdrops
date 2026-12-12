@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=gnome-backdrops-dev
 SHELL_IMAGE=gnome-backdrops-shell
-UUID=backdrops@dmdamen.github.io
+UUID=gnome-backdrops@dmdamen.github.io
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 
 # Image loading goes through glycin, whose bwrap sandbox needs these to run nested.

@@ -1,4 +1,4 @@
-# Gnome Backdrops
+# Backdrops
 
 **NOTE: THIS CODE IS 100% AI GENERATED**
 
@@ -36,13 +36,13 @@ The images come from a folder you choose. By default that is your Pictures folde
 
    ```bash
    git clone https://github.com/dmdamen/GnomeBackdrops.git \
-     ~/.local/share/gnome-shell/extensions/backdrops@dmdamen.github.io
+     ~/.local/share/gnome-shell/extensions/gnome-backdrops@dmdamen.github.io
    ```
 
 2. Compile the GSettings schema:
 
    ```bash
-   glib-compile-schemas ~/.local/share/gnome-shell/extensions/backdrops@dmdamen.github.io/schemas/
+   glib-compile-schemas ~/.local/share/gnome-shell/extensions/gnome-backdrops@dmdamen.github.io/schemas/
    ```
 
 3. Restart GNOME Shell (log out and back in on Wayland, or press `Alt+F2` → `r` on X11).
@@ -50,12 +50,12 @@ The images come from a folder you choose. By default that is your Pictures folde
 4. Enable the extension:
 
    ```bash
-   gnome-extensions enable backdrops@dmdamen.github.io
+   gnome-extensions enable gnome-backdrops@dmdamen.github.io
    ```
 
 ## Usage
 
-1. Open the settings (`gnome-extensions prefs backdrops@dmdamen.github.io` or the Extensions app).
+1. Open the settings (`gnome-extensions prefs gnome-backdrops@dmdamen.github.io` or the Extensions app).
 2. Click **Choose…** to pick the folder with your images, or keep the default Pictures folder. The undo button switches back to the default.
 3. Under **Online Sources**, **Bing** is on by default. While it is on, the last eight Bing images of the day are saved to `<folder>/Bing/` every six hours and whenever you change the folder. The settings show when the next download happens; **Download Now** gets new images right away. Turn it off to stop downloading; images already saved stay where they are, so delete the folder if you don't want them used.
 4. Set **Change every (minutes)** to get new images on a timer, for example every 30 minutes. 0 (the default) means only when the layout changes. The timer restarts whenever new images are set.
@@ -71,7 +71,7 @@ GNOME has a single desktop background for all monitors, so the extension builds 
 1. It listens for `monitors-changed` from the shell's layout manager. It waits for one quiet second, because these signals come in bursts.
 2. It compares the new layout with the layout of the last wallpaper it made, which is stored in GSettings. If they are the same, nothing happens.
 3. It shuffles the images from your folder, putting images not shown yet first, and draws a different one into each monitor's area of an image the size of the whole desktop. Any gaps between monitors are black.
-4. It saves the result to `~/.local/share/backdrops@dmdamen.github.io/wallpaper-<time>.jpg`. Then it points `org.gnome.desktop.background` (`picture-uri` and `picture-uri-dark`) at that file with `picture-options` set to `spanned`. Wallpapers it made for earlier layouts are deleted. The images shown so far are listed in `shown.json` in the same folder; once all of them have been shown, the list starts over.
+4. It saves the result to `~/.local/share/gnome-backdrops@dmdamen.github.io/wallpaper-<time>.jpg`. Then it points `org.gnome.desktop.background` (`picture-uri` and `picture-uri-dark`) at that file with `picture-options` set to `spanned`. Wallpapers it made for earlier layouts are deleted. The images shown so far are listed in `shown.json` in the same folder; once all of them have been shown, the list starts over.
 
 Downloads go to a hidden `.tmp` file first and are only moved into place once complete, so a half-downloaded image is never used. Each new image is thumbnailed right away in the shared `~/.cache/thumbnails/large` cache, so the menu and settings never have to decode the full-size image. An image that cannot be decoded is deleted again.
 

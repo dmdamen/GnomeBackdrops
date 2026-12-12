@@ -1,4 +1,4 @@
-// Gnome Backdrops: a new background image per monitor whenever the layout changes.
+// Backdrops: a new background image per monitor whenever the layout changes.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
