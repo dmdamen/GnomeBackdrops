@@ -2,7 +2,7 @@
     "name": "Backdrops",
     "description": "Gives every monitor a new background image from your picture folder whenever the screen layout changes",
     "uuid": "gnome-backdrops@dmdamen.github.io",
-    "url": "https://github.com/dmdamen/GnomeBackdrops",
+    "url": "https://github.com/dmdamen/Backdrops",
     "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
     "settings-schema": "org.gnome.shell.extensions.gnome-backdrops"
 }

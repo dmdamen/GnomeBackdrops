@@ -35,7 +35,7 @@ The images come from a folder you choose. By default that is your Pictures folde
 1. Clone this repository into your GNOME Shell extensions directory:
 
    ```bash
-   git clone https://github.com/dmdamen/GnomeBackdrops.git \
+   git clone https://github.com/dmdamen/Backdrops.git \
      ~/.local/share/gnome-shell/extensions/gnome-backdrops@dmdamen.github.io
    ```
 

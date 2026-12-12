@@ -26,7 +26,7 @@ export default class BackdropsExtension extends Extension {
         this._buildIndicator();
         // Also catches layout changes made while the extension was off (logout, lock screen).
         this._controller.start();
-        this._session = new Soup.Session({user_agent: 'GnomeBackdrops', timeout: 60});
+        this._session = new Soup.Session({user_agent: 'Backdrops', timeout: 60});
         this._downloader = new Downloader({settings: this._settings, fetch: soupFetch(this._session)});
         this._downloader.start();
     }
