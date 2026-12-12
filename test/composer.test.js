@@ -28,8 +28,9 @@ describe('compose', () => {
     it('places a different image on each monitor and fills gaps with black', async () => {
         const red = writeImage(`${dir}/red.png`, 40, 30, RED);
         const green = writeImage(`${dir}/green.png`, 50, 50, GREEN);
-        const used = await compose(plan, [red, green], out);
+        const {used, skipped} = await compose(plan, [red, green], out);
         expect(used).toEqual([red, green]);
+        expect(skipped).toEqual([]);
         const pb = GdkPixbuf.Pixbuf.new_from_file(out);
         expect([pb.get_width(), pb.get_height()]).toEqual([300, 150]);
         expectColour(pb, 50, 50, [255, 0, 0]);
@@ -56,13 +57,14 @@ describe('compose', () => {
         write(`${dir}/broken.png`, 'not an image');
         const green = writeImage(`${dir}/green.png`, 10, 10, GREEN);
         const blue = writeImage(`${dir}/blue.jpg`, 10, 10, BLUE, 'jpeg');
-        const used = await compose(plan, [`${dir}/broken.png`, `${dir}/missing.png`, green, blue], out);
+        const {used, skipped} = await compose(plan, [`${dir}/broken.png`, `${dir}/missing.png`, green, blue], out);
         expect(used).toEqual([green, blue]);
+        expect(skipped).toEqual([`${dir}/broken.png`, `${dir}/missing.png`]);
     });
 
     it('reuses images when there are fewer than monitors', async () => {
         const red = writeImage(`${dir}/red.png`, 10, 10, RED);
-        const used = await compose(plan, [red], out);
+        const {used} = await compose(plan, [red], out);
         expect(used).toEqual([red, red]);
         const pb = GdkPixbuf.Pixbuf.new_from_file(out);
         expectColour(pb, 200, 100, [255, 0, 0]);

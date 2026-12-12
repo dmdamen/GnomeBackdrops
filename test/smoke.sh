@@ -77,12 +77,23 @@ check "second wallpaper size" "$(size "$SECOND")" 1280x800
 check "old wallpaper deleted" "$(test -e "$FIRST" || echo yes)" yes
 check layout "$(gs get last-layout)" "'\''1280x800+0+0@1'\''"
 IND="Main.panel.statusArea[\"$UUID\"]"
+EXTOBJ="Main.extensionManager.lookup(\"$UUID\").stateObj"
+item() { echo "$IND.menu._getMenuItems().find(i => i.label?.text?.startsWith(\"$1\"))"; }
 check "panel icon" "$(ev "$IND.first_child.icon_name")" preferences-desktop-wallpaper-symbolic
-ev "$IND.menu._getMenuItems()[0].activate(null)" >/dev/null; sleep 2
+check "current image in menu" "$(ev "$EXTOBJ._current._getMenuItems().map(i => i.label.text).join()")" "$(gs get current | sed -E "s|.*/||; s|[^a-z0-9.-]||g")"
+check "timed switch hidden at interval 0" "$(ev "$(item Change).visible")" false
+ev "$(item "New Backgrounds").activate(null)" >/dev/null; sleep 2
 THIRD=$(wallpaper)
 check "menu refresh replaced wallpaper" "$( [ "$THIRD" != "$SECOND" ] && echo yes)" yes
+# 4 fixtures, shown 2 + 1 + 1: each exactly once, so a new round has started.
+check "every image shown once, new round" "$(gjs -c "print(JSON.parse(new TextDecoder().decode(imports.gi.GLib.file_get_contents(\"$HOME/.local/share/$UUID/shown.json\")[1])).length)")" 0
 gs set interval 1
-check "timed refresh scheduled" "$(ev "Main.extensionManager.lookup(\"$UUID\").stateObj._controller._intervalId > 0")" true
+check "timed switch shown" "$(ev "$(item Change).visible") $(ev "$(item Change).label.text")" "true Change Every 1 Minute"
+check "timed refresh scheduled" "$(ev "$EXTOBJ._controller._intervalId > 0")" true
+ev "$(item Change).toggle()" >/dev/null
+check "switch pauses" "$(gs get paused) $(ev "$EXTOBJ._controller._intervalId === null")" "true true"
+ev "$(item Change).toggle()" >/dev/null
+check "switch resumes" "$(gs get paused) $(ev "$EXTOBJ._controller._intervalId > 0")" "false true"
 gnome-extensions disable "$UUID"; sleep 1
 check "state after disable" "$(gnome-extensions info "$UUID" | grep -i state | xargs)" "State: INACTIVE"
 check "panel icon removed" "$(ev "$IND === undefined")" true

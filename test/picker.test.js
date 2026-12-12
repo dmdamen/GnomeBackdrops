@@ -1,5 +1,5 @@
 import {describe, it, expect} from './harness.js';
-import {shuffle} from '../lib/picker.js';
+import {shuffle, pickOrder, nextShown} from '../lib/picker.js';
 
 describe('shuffle', () => {
     it('returns a new array with the same items', () => {
@@ -19,5 +19,36 @@ describe('shuffle', () => {
 
     it('handles empty lists', () => {
         expect(shuffle([])).toEqual([]);
+    });
+});
+
+describe('pickOrder', () => {
+    const rev = list => [...list].reverse();
+
+    it('puts images not shown yet first, each group shuffled', () => {
+        expect(pickOrder(['a', 'b', 'c', 'd'], ['a', 'c'], rev)).toEqual(['d', 'b', 'c', 'a']);
+    });
+
+    it('ignores shown images that are no longer in the folder', () => {
+        expect(pickOrder(['a', 'b'], ['x'], rev)).toEqual(['b', 'a']);
+    });
+});
+
+describe('nextShown', () => {
+    it('adds the tried images', () => {
+        expect(nextShown(['a', 'b', 'c', 'd'], ['a'], ['b', 'c'])).toEqual(['a', 'b', 'c']);
+    });
+
+    it('forgets images that are no longer in the folder', () => {
+        expect(nextShown(['a', 'b', 'c'], ['x', 'a'], ['b'])).toEqual(['a', 'b']);
+    });
+
+    it('starts a new round once every image has been shown', () => {
+        expect(nextShown(['a', 'b', 'c'], ['a'], ['b', 'c'])).toEqual([]);
+    });
+
+    it('counts images reused from the old round as shown in the new one', () => {
+        // Two monitors, one unshown image left: c is new, a is reused.
+        expect(nextShown(['a', 'b', 'c'], ['a', 'b'], ['c', 'a'])).toEqual(['a']);
     });
 });

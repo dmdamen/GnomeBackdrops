@@ -28,18 +28,34 @@ class FakeSettings {
     }
 
     set_uint(k, v) {
+        this._set(k, v);
+    }
+
+    set_boolean(k, v) {
+        this._set(k, v);
+    }
+
+    set_strv(k, v) {
         this.values[k] = v;
-        this.handlers?.[`changed::${k}`]?.();
+    }
+
+    _set(k, v) {
+        this.values[k] = v;
+        for (const {signal, fn} of this.handlers?.values() ?? []) {
+            if (signal === `changed::${k}`)
+                fn();
+        }
     }
 
     connect(signal, fn) {
-        this.handlers = {...this.handlers, [signal]: fn};
-        return 7;
+        this.handlers ??= new Map();
+        this.nextId = (this.nextId ?? 0) + 1;
+        this.handlers.set(this.nextId, {signal, fn});
+        return this.nextId;
     }
 
     disconnect(id) {
-        expect(id).toBe(7);
-        this.handlers = {};
+        expect(this.handlers.delete(id)).toBeTruthy();
     }
 }
 
@@ -81,6 +97,7 @@ function deferred() {
     return {promise, resolve, reject};
 }
 
+const readShown = dir => JSON.parse(new TextDecoder().decode(GLib.file_get_contents(`${dir}/shown.json`)[1]));
 const mon = (x, w = 1920, h = 1080) => ({x, y: 0, width: w, height: h, geometry_scale: 1});
 const ONE = [mon(0)];
 const TWO = [mon(0), mon(1920, 2560, 1440)];
@@ -91,7 +108,7 @@ describe('Controller', () => {
     beforeEach(() => {
         dir = tempDir();
         monitors = ONE;
-        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'interval': 0, 'last-layout': ''});
+        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'interval': 0, 'paused': false, 'current': [], 'last-layout': ''});
         background = new FakeSettings({'picture-uri': 'file:///old.jpg', 'picture-uri-dark': 'file:///old.jpg', 'picture-options': 'zoom'});
         timer = new FakeTimer();
         calls = {list: [], compose: []};
@@ -99,7 +116,7 @@ describe('Controller', () => {
         listImpl = async () => ['/pics/a.jpg', '/pics/b.jpg', '/pics/c.jpg'];
         composeImpl = async (plan, files, out) => {
             write(out, 'jpeg');
-            return files.slice(0, plan.rects.length);
+            return {used: files.slice(0, plan.rects.length), skipped: []};
         };
         let clock = 1000;
         controller = new Controller({
@@ -228,7 +245,7 @@ describe('Controller', () => {
         const en = Gio.File.new_for_path(dir).enumerate_children('standard::name', 0, null);
         for (let info; (info = en.next_file(null));)
             names.push(info.get_name());
-        expect(names.sort()).toEqual(['keep.txt', 'wallpaper-1000.jpg']);
+        expect(names.sort()).toEqual(['keep.txt', 'shown.json', 'wallpaper-1000.jpg']);
     });
 
     it('cancels a running refresh when the layout changes again, even back to the stored one', async () => {
@@ -316,12 +333,76 @@ describe('Controller', () => {
         expect(timer.delays()).toEqual([1000]);
     });
 
+    it('records the image on each monitor', async () => {
+        monitors = TWO;
+        controller.start();
+        await timer.fire();
+        expect(settings.values.current).toEqual(['/pics/c.jpg', '/pics/b.jpg']);
+    });
+
+    it('shows every image once before repeating one', async () => {
+        controller.start();
+        await timer.fire();
+        await controller.refresh();
+        await controller.refresh();
+        expect(calls.compose.map(c => c[1][0])).toEqual(['/pics/c.jpg', '/pics/b.jpg', '/pics/a.jpg']);
+        // New round.
+        await controller.refresh();
+        expect(calls.compose[3][1]).toEqual(['/pics/c.jpg', '/pics/b.jpg', '/pics/a.jpg']);
+    });
+
+    it('remembers shown images across restarts', async () => {
+        controller.start();
+        await timer.fire();
+        expect(readShown(dir)).toEqual(['/pics/c.jpg']);
+        controller.stop();
+        await controller.refresh();
+        expect(calls.compose[1][1]).toEqual(['/pics/b.jpg', '/pics/a.jpg', '/pics/c.jpg']);
+    });
+
+    it('counts unloadable images as shown so they do not block the round', async () => {
+        composeImpl = async (plan, files, out) => {
+            write(out, 'jpeg');
+            return {used: [files[1]], skipped: [files[0]]};
+        };
+        controller.start();
+        await timer.fire();
+        expect(readShown(dir)).toEqual(['/pics/b.jpg', '/pics/c.jpg']);
+    });
+
+    it('starts a new round when the shown file is damaged', async () => {
+        write(`${dir}/shown.json`, '{not json');
+        controller.start();
+        await timer.fire();
+        expect(calls.compose[0][1]).toEqual(['/pics/c.jpg', '/pics/b.jpg', '/pics/a.jpg']);
+        write(`${dir}/shown.json`, '{"a": 1}');
+        await controller.refresh();
+        expect(calls.compose[1][1]).toEqual(['/pics/c.jpg', '/pics/b.jpg', '/pics/a.jpg']);
+    });
+
+    it('pausing removes the timed refresh and resuming restarts it', () => {
+        settings.values.interval = 15;
+        controller.start();
+        settings.set_boolean('paused', true);
+        expect(timer.delays()).toEqual([1000]);
+        settings.set_boolean('paused', false);
+        expect(timer.delays()).toEqual([1000, 15 * 60 * 1000]);
+    });
+
+    it('schedules no timed refresh when started paused', () => {
+        settings.values.interval = 15;
+        settings.values.paused = true;
+        controller.start();
+        expect(timer.delays()).toEqual([1000]);
+    });
+
     it('stop removes the timed refresh and stops listening for interval changes', () => {
         settings.values.interval = 15;
         controller.start();
         controller.stop();
         expect(timer.pending.size).toBe(0);
         settings.set_uint('interval', 20);
+        settings.set_boolean('paused', true);
         expect(timer.pending.size).toBe(0);
     });
 

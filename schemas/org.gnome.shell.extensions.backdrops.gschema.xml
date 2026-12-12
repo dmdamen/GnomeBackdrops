@@ -17,6 +17,16 @@
       <summary>Refresh interval</summary>
       <description>Minutes after which every monitor gets a new image, even if the layout did not change. 0 means never.</description>
     </key>
+    <key name="paused" type="b">
+      <default>false</default>
+      <summary>Timed changes paused</summary>
+      <description>When true, the refresh interval is ignored until resumed.</description>
+    </key>
+    <key name="current" type="as">
+      <default>[]</default>
+      <summary>Current images</summary>
+      <description>Internal: the image shown on each monitor, left to right.</description>
+    </key>
     <key name="last-layout" type="s">
       <default>''</default>
       <summary>Last monitor layout</summary>
