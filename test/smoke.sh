@@ -76,8 +76,16 @@ check "wallpaper replaced" "$( [ "$SECOND" != "$FIRST" ] && echo yes)" yes
 check "second wallpaper size" "$(size "$SECOND")" 1280x800
 check "old wallpaper deleted" "$(test -e "$FIRST" || echo yes)" yes
 check layout "$(gs get last-layout)" "'\''1280x800+0+0@1'\''"
+IND="Main.panel.statusArea[\"$UUID\"]"
+check "panel icon" "$(ev "$IND.first_child.icon_name")" preferences-desktop-wallpaper-symbolic
+ev "$IND.menu._getMenuItems()[0].activate(null)" >/dev/null; sleep 2
+THIRD=$(wallpaper)
+check "menu refresh replaced wallpaper" "$( [ "$THIRD" != "$SECOND" ] && echo yes)" yes
+gs set interval 1
+check "timed refresh scheduled" "$(ev "Main.extensionManager.lookup(\"$UUID\").stateObj._controller._intervalId > 0")" true
 gnome-extensions disable "$UUID"; sleep 1
 check "state after disable" "$(gnome-extensions info "$UUID" | grep -i state | xargs)" "State: INACTIVE"
+check "panel icon removed" "$(ev "$IND === undefined")" true
 stop_shell
 
 echo "--- extension-related log lines"

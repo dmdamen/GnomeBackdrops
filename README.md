@@ -18,6 +18,8 @@ The images come from a folder you choose. By default that is your Pictures folde
 - Each image is scaled and cropped to fill its monitor (like GNOME's "Zoom" setting)
 - Sharp on HiDPI screens and works with mixed scale factors
 - Choose the image folder, and whether to include its subfolders, in the settings
+- Optionally get new images every N minutes, even when the layout stays the same
+- A top-bar icon with **New Backgrounds** (new images right now) and **Settings**
 - Image loading and saving runs off the main thread, so the shell stays responsive
 
 ## Supported GNOME Versions
@@ -54,7 +56,9 @@ The images come from a folder you choose. By default that is your Pictures folde
 1. Open the settings (`gnome-extensions prefs backdrops@dmdamen.github.io` or the Extensions app).
 2. Click **Choose…** to pick the folder with your images, or keep the default Pictures folder. The undo button switches back to the default.
 3. Turn **Include subfolders** off if you only want images directly in that folder. It is on by default.
-4. Connect or disconnect a monitor, or change the arrangement in Settings → Displays. About a second later, every monitor gets a new image.
+4. Set **Change every (minutes)** to get new images on a timer, for example every 30 minutes. 0 (the default) means only when the layout changes. The timer restarts whenever new images are set.
+5. Click the wallpaper icon in the top bar and choose **New Backgrounds** to get new images right away.
+6. Connect or disconnect a monitor, or change the arrangement in Settings → Displays. About a second later, every monitor gets a new image.
 
 Hidden files and folders are skipped. Files that can't be loaded are skipped as well, and the next image is used instead. If the folder has no usable images, your current wallpaper stays as it is.
 

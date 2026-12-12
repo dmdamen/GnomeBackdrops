@@ -54,8 +54,16 @@ export default class BackdropsPreferences extends ExtensionPreferences {
         });
         settings.bind('recursive', recursive, 'active', Gio.SettingsBindFlags.DEFAULT);
 
+        const interval = new Adw.SpinRow({
+            title: 'Change every (minutes)',
+            subtitle: 'Also get new images after this many minutes; 0 means only on layout changes',
+            adjustment: new Gtk.Adjustment({lower: 0, upper: 1440, step_increment: 5, page_increment: 60}),
+        });
+        settings.bind('interval', interval, 'value', Gio.SettingsBindFlags.DEFAULT);
+
         group.add(folderRow);
         group.add(recursive);
+        group.add(interval);
         page.add(group);
         window.add(page);
     }

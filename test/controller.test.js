@@ -22,6 +22,25 @@ class FakeSettings {
     get_boolean(k) {
         return this.values[k];
     }
+
+    get_uint(k) {
+        return this.values[k];
+    }
+
+    set_uint(k, v) {
+        this.values[k] = v;
+        this.handlers?.[`changed::${k}`]?.();
+    }
+
+    connect(signal, fn) {
+        this.handlers = {...this.handlers, [signal]: fn};
+        return 7;
+    }
+
+    disconnect(id) {
+        expect(id).toBe(7);
+        this.handlers = {};
+    }
 }
 
 class FakeTimer {
@@ -39,11 +58,17 @@ class FakeTimer {
         expect(this.pending.delete(id)).toBeTruthy();
     }
 
-    fire() {
-        expect(this.pending.size).toBe(1);
-        const [[id, {fn}]] = this.pending;
+    // Fires the only pending timer, or the one with the given delay.
+    fire(ms) {
+        const matching = [...this.pending].filter(([, t]) => ms === undefined || t.ms === ms);
+        expect(matching.length).toBe(1);
+        const [[id, {fn}]] = matching;
         this.pending.delete(id);
         return fn();
+    }
+
+    delays() {
+        return [...this.pending.values()].map(t => t.ms).sort((a, b) => a - b);
     }
 }
 
@@ -66,7 +91,7 @@ describe('Controller', () => {
     beforeEach(() => {
         dir = tempDir();
         monitors = ONE;
-        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'last-layout': ''});
+        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'interval': 0, 'last-layout': ''});
         background = new FakeSettings({'picture-uri': 'file:///old.jpg', 'picture-uri-dark': 'file:///old.jpg', 'picture-options': 'zoom'});
         timer = new FakeTimer();
         calls = {list: [], compose: []};
@@ -238,6 +263,66 @@ describe('Controller', () => {
         slow.resolve(['/pics/a.jpg']);
         await job;
         expect(background.values['picture-uri']).toBe('file:///old.jpg');
+    });
+
+    it('refresh makes new images even when the layout is unchanged', async () => {
+        settings.values['last-layout'] = '1920x1080+0+0@1';
+        controller.start();
+        await controller.refresh();
+        expect(timer.pending.size).toBe(0);
+        expect(calls.compose.length).toBe(1);
+        expect(background.values['picture-uri']).toBe(Gio.File.new_for_path(`${dir}/wallpaper-1000.jpg`).get_uri());
+    });
+
+    it('schedules no timed refresh when the interval is 0', () => {
+        controller.start();
+        expect(timer.delays()).toEqual([1000]);
+    });
+
+    it('refreshes after the interval even when the layout is unchanged', async () => {
+        settings.values['last-layout'] = '1920x1080+0+0@1';
+        settings.values.interval = 30;
+        controller.start();
+        await timer.fire(1000);
+        expect(calls.compose.length).toBe(0);
+        await timer.fire(30 * 60 * 1000);
+        expect(calls.compose.length).toBe(1);
+        expect(timer.delays()).toEqual([30 * 60 * 1000]);
+    });
+
+    it('restarts the countdown after each new wallpaper', async () => {
+        settings.values.interval = 10;
+        controller.start();
+        const first = timer.pending.keys().next().value;
+        await timer.fire(1000);
+        expect(timer.pending.has(first)).toBeFalsy();
+        expect(timer.delays()).toEqual([10 * 60 * 1000]);
+    });
+
+    it('keeps the timed refresh going when a refresh fails', async () => {
+        settings.values.interval = 5;
+        listImpl = async () => [];
+        controller.start();
+        await timer.fire(1000);
+        await timer.fire(5 * 60 * 1000);
+        expect(timer.delays()).toEqual([5 * 60 * 1000]);
+    });
+
+    it('reschedules when the interval setting changes', () => {
+        controller.start();
+        settings.set_uint('interval', 15);
+        expect(timer.delays()).toEqual([1000, 15 * 60 * 1000]);
+        settings.set_uint('interval', 0);
+        expect(timer.delays()).toEqual([1000]);
+    });
+
+    it('stop removes the timed refresh and stops listening for interval changes', () => {
+        settings.values.interval = 15;
+        controller.start();
+        controller.stop();
+        expect(timer.pending.size).toBe(0);
+        settings.set_uint('interval', 20);
+        expect(timer.pending.size).toBe(0);
     });
 
     it('stop removes a pending check and cancels a running one', async () => {
