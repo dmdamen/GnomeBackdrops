@@ -15,7 +15,7 @@ need_shell() { need_image; [ -n "$(podman images -q "$SHELL_IMAGE")" ] || podman
 
 case "${1:-}" in
   build-image) podman build -t "$IMAGE" -f Containerfile . && podman build -t "$SHELL_IMAGE" -f Containerfile.shell . ;;
-  test)        need_image; run "$IMAGE" gjs -m test/run.js ;;
+  test)        need_image; run "$IMAGE" bash -c 'test/check-schemas.sh && gjs -m test/run.js' ;;
   coverage)
     need_image; rm -rf coverage
     run "$IMAGE" bash -c '
