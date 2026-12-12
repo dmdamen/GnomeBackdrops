@@ -94,4 +94,4 @@ The logic lives in `lib/` and was written test-first; `extension.js` and `prefs.
 
 ## License
 
-GPL-2.0. See [LICENSE](LICENSE).
+GPL-2.0-only. See [LICENSE](LICENSE).
