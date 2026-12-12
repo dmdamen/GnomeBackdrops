@@ -4,5 +4,6 @@
     "uuid": "gnome-backdrops@dmdamen.github.io",
     "url": "https://github.com/dmdamen/GnomeBackdrops",
     "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
-    "settings-schema": "org.gnome.shell.extensions.backdrops"
+    "settings-schema": "org.gnome.shell.extensions.backdrops",
+    "version": 1
 }
