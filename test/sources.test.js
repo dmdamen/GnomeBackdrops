@@ -1,5 +1,5 @@
 import {describe, it, expect} from './harness.js';
-import {parseBing, SOURCES} from '../lib/sources.js';
+import {parseBing, parseWallhaven, SOURCES} from '../lib/sources.js';
 
 describe('parseBing', () => {
     it('turns each image into a UHD url and a market-independent filename', () => {
@@ -34,7 +34,54 @@ describe('parseBing', () => {
         expect(() => parseBing('<html>')).toThrow();
     });
 
-    it('registers Bing as a source', () => {
-        expect(SOURCES.map(s => [s.id, s.name])).toEqual([['bing', 'Bing']]);
+});
+
+describe('parseWallhaven', () => {
+    const path = id => `https://w.wallhaven.cc/full/${id.slice(0, 2)}/wallhaven-${id}.jpg`;
+
+    it('turns each result into its full-size url and file name', () => {
+        const json = JSON.stringify({data: [
+            {id: '21j38m', path: 'https://w.wallhaven.cc/full/21/wallhaven-21j38m.jpg'},
+            {id: 'rqwpmj', path: 'https://w.wallhaven.cc/full/rq/wallhaven-rqwpmj.png'},
+        ]});
+        expect(parseWallhaven(json)).toEqual([
+            {url: 'https://w.wallhaven.cc/full/21/wallhaven-21j38m.jpg', filename: 'wallhaven-21j38m.jpg'},
+            {url: 'https://w.wallhaven.cc/full/rq/wallhaven-rqwpmj.png', filename: 'wallhaven-rqwpmj.png'},
+        ]);
+    });
+
+    it('drops entries that could point elsewhere or escape the folder', () => {
+        const json = JSON.stringify({data: [
+            {path: 'https://evil.example/full/ab/wallhaven-ab12cd.jpg'},
+            {path: 'http://w.wallhaven.cc/full/ab/wallhaven-ab12cd.jpg'},
+            {path: 'https://w.wallhaven.cc/full/ab/../wallhaven-ab12cd.jpg'},
+            {path: 'https://w.wallhaven.cc/full/ab/wallhaven-ab12cd.jpg/../../x.jpg'},
+            {path: 'https://w.wallhaven.cc/full/ab/wallhaven-ab12cd.gif'},
+            {path: 42},
+            null,
+            {},
+        ]});
+        expect(parseWallhaven(json)).toEqual([]);
+    });
+
+    it('keeps at most 8 images', () => {
+        const ids = Array.from({length: 24}, (_, i) => `ab${i}`);
+        const json = JSON.stringify({data: ids.map(id => ({path: path(id)}))});
+        expect(parseWallhaven(json).map(e => e.url)).toEqual(ids.slice(0, 8).map(path));
+    });
+
+    it('returns nothing when the response has no result list', () => {
+        expect(parseWallhaven('{}')).toEqual([]);
+        expect(parseWallhaven('null')).toEqual([]);
+    });
+
+    it('rejects a response that is not JSON', () => {
+        expect(() => parseWallhaven('<html>')).toThrow();
+    });
+});
+
+describe('SOURCES', () => {
+    it('registers Bing and Wallhaven', () => {
+        expect(SOURCES.map(s => [s.id, s.name])).toEqual([['bing', 'Bing'], ['wallhaven', 'Wallhaven']]);
     });
 });
