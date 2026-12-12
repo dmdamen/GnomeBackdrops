@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Development wrapper: every build/test tool runs inside podman.
+set -euo pipefail
+cd "$(dirname "$0")"
+IMAGE=gnome-backdrops-dev
+SHELL_IMAGE=gnome-backdrops-shell
+UUID=backdrops@dmdamen.github.io
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}
+
+# Image loading goes through glycin, whose bwrap sandbox needs these to run nested.
+SANDBOX=(--security-opt seccomp=unconfined --security-opt label=disable)
+run() { podman run --rm --userns=keep-id "${SANDBOX[@]}" -v "$PWD":/src:Z -w /src "$@"; }
+need_image() { [ -n "$(podman images -q "$IMAGE")" ] || podman build -t "$IMAGE" -f Containerfile .; }
+need_shell() { need_image; [ -n "$(podman images -q "$SHELL_IMAGE")" ] || podman build -t "$SHELL_IMAGE" -f Containerfile.shell .; }
+
+case "${1:-}" in
+  build-image) podman build -t "$IMAGE" -f Containerfile . && podman build -t "$SHELL_IMAGE" -f Containerfile.shell . ;;
+  test)        need_image; run "$IMAGE" gjs -m test/run.js ;;
+  coverage)
+    need_image; rm -rf coverage
+    run "$IMAGE" bash -c '
+      set -e
+      gjs --coverage-prefix=/src/lib --coverage-output=coverage -m test/run.js
+      genhtml -q -o coverage/html coverage/coverage.lcov
+      test/check-coverage.sh coverage/coverage.lcov 95' ;;
+  smoke)
+    need_shell
+    podman run --rm "${SANDBOX[@]}" -v "$PWD":/src:Z,ro "$SHELL_IMAGE" test/smoke.sh ;;
+  screenshots)
+    need_shell; mkdir -p screenshots
+    podman run --rm "${SANDBOX[@]}" -v "$PWD":/src:Z,ro -v "$PWD/screenshots":/out:Z -e SCREENSHOT_DIR=/out \
+      "$SHELL_IMAGE" test/smoke.sh ;;
+  schemas)     need_image; run "$IMAGE" glib-compile-schemas schemas/ ;;
+  pack)
+    need_image
+    run "$IMAGE" bash -c "
+      set -e
+      rm -f $UUID.zip
+      zip -qr $UUID.zip metadata.json extension.js prefs.js lib schemas/*.xml LICENSE
+      echo built $UUID.zip" ;;
+  install)
+    need_image; run "$IMAGE" glib-compile-schemas schemas/
+    mkdir -p "$DATA/gnome-shell/extensions"
+    ln -sfn "$PWD" "$DATA/gnome-shell/extensions/$UUID"
+    echo "Installed. Log out and back in (Wayland), then: gnome-extensions enable $UUID" ;;
+  logs)        exec journalctl -f -o cat /usr/bin/gnome-shell ;;
+  *) echo "usage: ./dev {build-image|test|coverage|smoke|screenshots|schemas|pack|install|logs}" >&2; exit 2 ;;
+esac

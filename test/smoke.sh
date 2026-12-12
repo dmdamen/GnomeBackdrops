@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Runs inside the gnome-backdrops-shell container: starts a headless GNOME Shell
+# with two virtual monitors, checks the extension builds a spanned wallpaper, then
+# restarts with one monitor and checks the wallpaper is replaced.
+set -euo pipefail
+UUID=backdrops@dmdamen.github.io
+export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/xdg
+mkdir -p "$HOME" && mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+EXT="$HOME/.local/share/gnome-shell/extensions/$UUID"
+mkdir -p "$EXT"
+cp -r /src/metadata.json /src/extension.js /src/prefs.js /src/lib /src/schemas "$EXT/"
+glib-compile-schemas "$EXT/schemas"
+gjs -m /src/test/make-fixtures.js "$HOME/Wallpapers/nested"
+
+mkdir -p /run/dbus && dbus-daemon --system --fork
+# Fake logind: gnome-shell refuses to start without it.
+python3 -m dbusmock --template logind --system >/tmp/logind.log 2>&1 &
+sleep 1
+
+exec dbus-run-session -- bash -c '
+set -euo pipefail
+UUID='"$UUID"'
+gs() { gsettings --schemadir "$HOME/.local/share/gnome-shell/extensions/$UUID/schemas" "$1" org.gnome.shell.extensions.backdrops "${@:2}"; }
+gsettings set org.gnome.shell enabled-extensions "[\"$UUID\"]"
+gsettings set org.gnome.shell disable-extension-version-validation true
+gsettings set org.gnome.desktop.interface enable-animations false
+gsettings set org.gnome.desktop.notifications show-banners false
+gs set folder "$HOME/Wallpapers"
+FAIL=0
+check() { if [ "$2" = "$3" ]; then echo "ok    $1: $2"; else echo "FAIL  $1: got [$2], want [$3]"; FAIL=1; fi; }
+ev() { gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "$1" | sed -E "s/^\(true, .(.*).\)$/\1/; s/\"//g"; }
+start_shell() {
+  local before; before=$(gsettings get org.gnome.desktop.background picture-uri)
+  gnome-shell --headless --wayland --no-x11 "$@" --unsafe-mode >>/tmp/shell.log 2>&1 &
+  SHELL_PID=$!
+  for i in $(seq 60); do
+    kill -0 $SHELL_PID 2>/dev/null || { echo "gnome-shell died:"; tail -30 /tmp/shell.log; exit 1; }
+    ev "1" >/dev/null 2>&1 && break; sleep 0.5
+  done
+  ev "Main.overview.hide()" >/dev/null
+  # Debounce (1 s) plus compose time.
+  for i in $(seq 30); do
+    [ "$(gsettings get org.gnome.desktop.background picture-uri)" != "$before" ] && break; sleep 0.5
+  done
+  sleep 1
+}
+stop_shell() { kill $SHELL_PID 2>/dev/null; wait $SHELL_PID 2>/dev/null || true; }
+wallpaper() { gsettings get org.gnome.desktop.background picture-uri | tr -d "'\''" | sed "s|^file://||"; }
+size() { gjs -c "imports.gi.versions.GdkPixbuf=\"2.0\"; const [, w, h] = imports.gi.GdkPixbuf.Pixbuf.get_file_info(\"$1\"); print(w + \"x\" + h)"; }
+
+echo "--- two monitors"
+start_shell --virtual-monitor 1280x800 --virtual-monitor 1024x800
+check state "$(gnome-extensions info "$UUID" | grep -i state | xargs)" "State: ACTIVE"
+check monitors "$(ev "Main.layoutManager.monitors.length")" 2
+check options "$(gsettings get org.gnome.desktop.background picture-options)" "'\''spanned'\''"
+FIRST=$(wallpaper)
+check "first wallpaper exists" "$(test -f "$FIRST" && echo yes)" yes
+check "first wallpaper size" "$(size "$FIRST")" 2304x800
+check layout "$(gs get last-layout)" "'\''1280x800+0+0@1;1024x800+1280+0@1'\''"
+
+if [ -n "${SCREENSHOT_DIR:-}" ]; then
+  shot() { gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /org/gnome/Shell/Screenshot \
+             --method org.gnome.Shell.Screenshot.ScreenshotArea $1 $2 $3 $4 false "$5" >/dev/null; }
+  shot 0 0 2304 800 "$SCREENSHOT_DIR/desktop.png"
+  WAYLAND_DISPLAY=wayland-0 gnome-extensions prefs "$UUID"; sleep 3
+  geom=$(ev "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === \"Gnome Backdrops\"); const r = w.get_frame_rect(); [r.x, r.y, r.width, r.height].join(\" \")")
+  echo "prefs geometry: $geom"
+  shot $geom "$SCREENSHOT_DIR/settings.png"
+fi
+stop_shell
+
+echo "--- one monitor"
+start_shell --virtual-monitor 1280x800
+SECOND=$(wallpaper)
+check "wallpaper replaced" "$( [ "$SECOND" != "$FIRST" ] && echo yes)" yes
+check "second wallpaper size" "$(size "$SECOND")" 1280x800
+check "old wallpaper deleted" "$(test -e "$FIRST" || echo yes)" yes
+check layout "$(gs get last-layout)" "'\''1280x800+0+0@1'\''"
+gnome-extensions disable "$UUID"; sleep 1
+check "state after disable" "$(gnome-extensions info "$UUID" | grep -i state | xargs)" "State: INACTIVE"
+stop_shell
+
+echo "--- extension-related log lines"
+grep -iE "backdrops|JS ERROR" /tmp/shell.log | grep -vE "dbus-daemon|dbusmock" || echo "(none)"
+grep -q "JS ERROR" /tmp/shell.log && FAIL=1
+exit $FAIL
+'

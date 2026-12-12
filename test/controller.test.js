@@ -1,0 +1,276 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import {describe, it, expect, beforeEach, afterEach} from './harness.js';
+import {Controller, glibTimer} from '../lib/controller.js';
+import {canvasPlan} from '../lib/layout.js';
+import {defaultFolder} from '../lib/folder.js';
+import {tempDir, rmrf, write} from './util.js';
+
+class FakeSettings {
+    constructor(values) {
+        this.values = {...values};
+    }
+
+    get_string(k) {
+        return this.values[k];
+    }
+
+    set_string(k, v) {
+        this.values[k] = v;
+    }
+
+    get_boolean(k) {
+        return this.values[k];
+    }
+}
+
+class FakeTimer {
+    constructor() {
+        this.pending = new Map();
+        this.next = 1;
+    }
+
+    add(ms, fn) {
+        this.pending.set(this.next, {ms, fn});
+        return this.next++;
+    }
+
+    remove(id) {
+        expect(this.pending.delete(id)).toBeTruthy();
+    }
+
+    fire() {
+        expect(this.pending.size).toBe(1);
+        const [[id, {fn}]] = this.pending;
+        this.pending.delete(id);
+        return fn();
+    }
+}
+
+function deferred() {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+    });
+    return {promise, resolve, reject};
+}
+
+const mon = (x, w = 1920, h = 1080) => ({x, y: 0, width: w, height: h, geometry_scale: 1});
+const ONE = [mon(0)];
+const TWO = [mon(0), mon(1920, 2560, 1440)];
+
+describe('Controller', () => {
+    let dir, monitors, settings, background, timer, calls, logs, controller, composeImpl, listImpl;
+
+    beforeEach(() => {
+        dir = tempDir();
+        monitors = ONE;
+        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'last-layout': ''});
+        background = new FakeSettings({'picture-uri': 'file:///old.jpg', 'picture-uri-dark': 'file:///old.jpg', 'picture-options': 'zoom'});
+        timer = new FakeTimer();
+        calls = {list: [], compose: []};
+        logs = [];
+        listImpl = async () => ['/pics/a.jpg', '/pics/b.jpg', '/pics/c.jpg'];
+        composeImpl = async (plan, files, out) => {
+            write(out, 'jpeg');
+            return files.slice(0, plan.rects.length);
+        };
+        let clock = 1000;
+        controller = new Controller({
+            monitors: () => monitors,
+            settings,
+            background,
+            dataDir: dir,
+            timer,
+            now: () => clock++,
+            shuffle: list => [...list].reverse(),
+            logger: {warn: m => logs.push(m)},
+            listImages: (...args) => {
+                calls.list.push(args);
+                return listImpl(...args);
+            },
+            compose: (...args) => {
+                calls.compose.push(args);
+                return composeImpl(...args);
+            },
+        });
+    });
+    afterEach(() => rmrf(dir));
+
+    it('waits a debounce interval after start before checking', () => {
+        controller.start();
+        expect([...timer.pending.values()][0].ms).toBe(1000);
+        expect(calls.list.length).toBe(0);
+    });
+
+    it('collapses a burst of monitor changes into one check', () => {
+        controller.start();
+        controller.monitorsChanged();
+        controller.monitorsChanged();
+        expect(timer.pending.size).toBe(1);
+    });
+
+    it('sets a new spanned wallpaper when the layout differs from the stored one', async () => {
+        controller.start();
+        await timer.fire();
+        expect(calls.list.length).toBe(1);
+        expect(calls.list[0][0]).toBe('/pics');
+        expect(calls.list[0][1]).toBe(true);
+        const [plan, files, out, cancellable] = calls.compose[0];
+        expect(plan).toEqual(canvasPlan(ONE));
+        expect(files).toEqual(['/pics/c.jpg', '/pics/b.jpg', '/pics/a.jpg']);
+        expect(out).toBe(`${dir}/wallpaper-1000.jpg`);
+        expect(cancellable instanceof Gio.Cancellable).toBeTruthy();
+        const uri = Gio.File.new_for_path(out).get_uri();
+        expect(background.values).toEqual({'picture-uri': uri, 'picture-uri-dark': uri, 'picture-options': 'spanned'});
+        expect(settings.values['last-layout']).toBe('1920x1080+0+0@1');
+    });
+
+    it('does nothing when the layout matches the stored one', async () => {
+        settings.values['last-layout'] = '1920x1080+0+0@1';
+        controller.start();
+        await timer.fire();
+        expect(calls.list.length).toBe(0);
+        expect(background.values['picture-uri']).toBe('file:///old.jpg');
+    });
+
+    it('refreshes again when switching from one to two monitors', async () => {
+        controller.start();
+        await timer.fire();
+        monitors = TWO;
+        controller.monitorsChanged();
+        await timer.fire();
+        expect(calls.compose.length).toBe(2);
+        expect(calls.compose[1][0]).toEqual(canvasPlan(TWO));
+        expect(settings.values['last-layout']).toBe('1920x1080+0+0@1;2560x1440+1920+0@1');
+        expect(background.values['picture-uri']).toBe(Gio.File.new_for_path(`${dir}/wallpaper-1001.jpg`).get_uri());
+    });
+
+    it('uses the default folder when none is set', async () => {
+        settings.values.folder = '';
+        settings.values.recursive = false;
+        controller.start();
+        await timer.fire();
+        expect(calls.list[0][0]).toBe(defaultFolder());
+        expect(calls.list[0][1]).toBe(false);
+    });
+
+    it('ignores an empty monitor list', async () => {
+        monitors = [];
+        controller.start();
+        await timer.fire();
+        expect(calls.list.length).toBe(0);
+    });
+
+    it('keeps the wallpaper and warns when the folder has no images', async () => {
+        listImpl = async () => [];
+        controller.start();
+        await timer.fire();
+        expect(calls.compose.length).toBe(0);
+        expect(background.values['picture-uri']).toBe('file:///old.jpg');
+        expect(settings.values['last-layout']).toBe('');
+        expect(logs[0]).toContain('No images found in /pics');
+    });
+
+    it('keeps the wallpaper and warns when the folder cannot be read', async () => {
+        listImpl = async () => {
+            throw new Error('No such file');
+        };
+        controller.start();
+        await timer.fire();
+        expect(background.values['picture-uri']).toBe('file:///old.jpg');
+        expect(logs[0]).toContain('No such file');
+    });
+
+    it('keeps the wallpaper and warns when composing fails', async () => {
+        composeImpl = async () => {
+            throw new Error('No usable images found');
+        };
+        controller.start();
+        await timer.fire();
+        expect(background.values['picture-uri']).toBe('file:///old.jpg');
+        expect(settings.values['last-layout']).toBe('');
+        expect(logs[0]).toContain('No usable images found');
+    });
+
+    it('deletes earlier wallpapers it made, keeping other files', async () => {
+        write(`${dir}/wallpaper-1.jpg`);
+        write(`${dir}/keep.txt`);
+        controller.start();
+        await timer.fire();
+        const names = [];
+        const en = Gio.File.new_for_path(dir).enumerate_children('standard::name', 0, null);
+        for (let info; (info = en.next_file(null));)
+            names.push(info.get_name());
+        expect(names.sort()).toEqual(['keep.txt', 'wallpaper-1000.jpg']);
+    });
+
+    it('cancels a running refresh when the layout changes again, even back to the stored one', async () => {
+        settings.values['last-layout'] = '1920x1080+0+0@1';
+        const slow = deferred();
+        composeImpl = () => slow.promise;
+        monitors = TWO;
+        controller.start();
+        const first = timer.fire();
+        await null;
+        await null;
+        const cancellable = calls.compose[0][3];
+        monitors = ONE;
+        controller.monitorsChanged();
+        await timer.fire();
+        expect(cancellable.is_cancelled()).toBeTruthy();
+        slow.reject(new Gio.IOErrorEnum({code: Gio.IOErrorEnum.CANCELLED, message: 'cancelled'}));
+        await first;
+        expect(background.values['picture-uri']).toBe('file:///old.jpg');
+        expect(settings.values['last-layout']).toBe('1920x1080+0+0@1');
+        expect(logs.length).toBe(0);
+    });
+
+    it('does not apply a wallpaper that finished after being cancelled', async () => {
+        const slow = deferred();
+        composeImpl = () => slow.promise;
+        controller.start();
+        const job = timer.fire();
+        await null;
+        await null;
+        controller.stop();
+        slow.resolve(['/pics/a.jpg']);
+        await job;
+        expect(background.values['picture-uri']).toBe('file:///old.jpg');
+    });
+
+    it('stop removes a pending check and cancels a running one', async () => {
+        controller.start();
+        controller.stop();
+        expect(timer.pending.size).toBe(0);
+        controller.stop();
+    });
+});
+
+describe('glibTimer', () => {
+    it('runs the callback once after the delay', async () => {
+        let ran = 0;
+        await new Promise(resolve => glibTimer.add(10, () => {
+            ran++;
+            resolve();
+        }));
+        await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        }));
+        expect(ran).toBe(1);
+    });
+
+    it('can be removed before it fires', async () => {
+        let ran = false;
+        glibTimer.remove(glibTimer.add(10, () => {
+            ran = true;
+        }));
+        await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        }));
+        expect(ran).toBeFalsy();
+    });
+});

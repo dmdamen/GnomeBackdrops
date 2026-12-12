@@ -1,0 +1,89 @@
+# Gnome Backdrops
+
+**NOTE: THIS CODE IS 100% AI GENERATED**
+
+A GNOME Shell extension that gives every monitor a new background image whenever your screen layout changes, for example when you go from one screen to three or from two screens to one.
+
+The images come from a folder you choose. By default that is your Pictures folder.
+
+| Two monitors, one image each | Settings |
+|:---:|:---:|
+| ![Desktop with two monitors](screenshots/desktop.png) | ![Settings](screenshots/settings.png) |
+
+## Features
+
+- A different, randomly chosen image on each monitor
+- New images only when the layout actually changes: the number of monitors, their size, position or scale
+- Notices layout changes made while you were logged out or the screen was locked
+- Each image is scaled and cropped to fill its monitor (like GNOME's "Zoom" setting)
+- Sharp on HiDPI screens and works with mixed scale factors
+- Choose the image folder, and whether to include its subfolders, in the settings
+- Image loading and saving runs off the main thread, so the shell stays responsive
+
+## Supported GNOME Versions
+
+45, 46, 47, 48, 49, 50, 51
+
+## Installation
+
+### From source
+
+1. Clone this repository into your GNOME Shell extensions directory:
+
+   ```bash
+   git clone https://github.com/dmdamen/GnomeBackdrops.git \
+     ~/.local/share/gnome-shell/extensions/backdrops@dmdamen.github.io
+   ```
+
+2. Compile the GSettings schema:
+
+   ```bash
+   glib-compile-schemas ~/.local/share/gnome-shell/extensions/backdrops@dmdamen.github.io/schemas/
+   ```
+
+3. Restart GNOME Shell (log out and back in on Wayland, or press `Alt+F2` → `r` on X11).
+
+4. Enable the extension:
+
+   ```bash
+   gnome-extensions enable backdrops@dmdamen.github.io
+   ```
+
+## Usage
+
+1. Open the settings (`gnome-extensions prefs backdrops@dmdamen.github.io` or the Extensions app).
+2. Click **Choose…** to pick the folder with your images, or keep the default Pictures folder. The undo button switches back to the default.
+3. Turn **Include subfolders** off if you only want images directly in that folder. It is on by default.
+4. Connect or disconnect a monitor, or change the arrangement in Settings → Displays. About a second later, every monitor gets a new image.
+
+Hidden files and folders are skipped. Files that can't be loaded are skipped as well, and the next image is used instead. If the folder has no usable images, your current wallpaper stays as it is.
+
+## How It Works
+
+GNOME has a single desktop background for all monitors, so the extension builds one combined image:
+
+1. It listens for `monitors-changed` from the shell's layout manager. It waits for one quiet second, because these signals come in bursts.
+2. It compares the new layout with the layout of the last wallpaper it made, which is stored in GSettings. If they are the same, nothing happens.
+3. It shuffles the images from your folder and draws a different one into each monitor's area of an image the size of the whole desktop. Any gaps between monitors are black.
+4. It saves the result to `~/.local/share/backdrops@dmdamen.github.io/wallpaper-<time>.jpg`. Then it points `org.gnome.desktop.background` (`picture-uri` and `picture-uri-dark`) at that file with `picture-options` set to `spanned`. Wallpapers it made for earlier layouts are deleted.
+
+Disabling the extension leaves the current wallpaper as it is.
+
+## Development
+
+All tooling runs inside podman containers; nothing is installed on the host.
+
+```bash
+./dev test          # unit tests (gjs)
+./dev coverage      # tests + line coverage report, fails below 95%
+./dev smoke         # headless GNOME Shell with virtual monitors: 2 → 1 monitor
+./dev screenshots   # regenerate the README screenshots
+./dev install       # symlink into ~/.local/share/gnome-shell/extensions
+./dev pack          # build the extension zip
+```
+
+The logic lives in `lib/` and was written test-first; `extension.js` and `prefs.js` only connect it to GNOME Shell.
+
+## License
+
+GPL-2.0. See [LICENSE](LICENSE).
