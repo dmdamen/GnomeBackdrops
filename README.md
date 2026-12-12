@@ -20,7 +20,7 @@ The images come from a folder you choose. By default that is your Pictures folde
 - Choose the image folder in the settings; images in its subfolders are used too
 - Downloads Bing's image of the day, and optionally popular 4K wallpapers from Wallhaven, into a subfolder per source of the image folder, with thumbnails made as soon as an image arrives
 - See ignored images as thumbnails in the settings and use them again, one at a time or all at once
-- Optionally get new images every N minutes, even when the layout stays the same
+- Optionally get new images every N minutes, even when the layout stays the same, for all monitors at once or one monitor at a time in turn
 - A top-bar menu that previews the current images (click one to open it), gives one monitor a new image, puts an image on an ignore list, gets **New Backgrounds** right away, pauses or resumes the timer, and opens **Settings**
 - Image loading and saving runs off the main thread, so the shell stays responsive
 
@@ -58,7 +58,7 @@ The images come from a folder you choose. By default that is your Pictures folde
 1. Open the settings (`gnome-extensions prefs gnome-backdrops@dmdamen.github.io` or the Extensions app).
 2. Click **Choose…** to pick the folder with your images, or keep the default Pictures folder. The undo button switches back to the default.
 3. Under **Online Sources**, **Bing** is on by default. While it is on, the last eight Bing images of the day are saved to `<folder>/Bing/` every six hours and whenever you change the folder. The settings show when the next download happens; **Download Now** gets new images right away. Turn it off to stop downloading; images already saved stay where they are, so delete the folder if you don't want them used. **Wallhaven** is off by default; turned on, it saves the eight most popular safe-for-work general wallpapers of the past month (at least 4K, landscape) to `<folder>/Wallhaven/`. Wallhaven images are user uploads, so their usage rights vary.
-4. Set **Change every (minutes)** to get new images on a timer, for example every 30 minutes. 0 (the default) means only when the layout changes. The timer restarts whenever new images are set.
+4. Set **Change every (minutes)** to get new images on a timer, for example every 30 minutes. 0 (the default) means only when the layout changes. The timer restarts whenever new images are set. Turn on **One monitor at a time** to have each interval change only the next monitor, in turn. A layout change still gives every monitor a new image and starts the turns over at the first monitor.
 5. Click the wallpaper icon in the top bar. The menu shows a preview of the image on each monitor, left to right; click one to open it in your image viewer. The refresh button next to an image gives that monitor a new image while the others keep theirs. The block button puts the image on the ignore list: it is replaced right away and never used again. Images on the ignore list are shown as thumbnails in **Settings**, where you can use them again one at a time or all at once with **Restore All**. Settings shows the 6 most recent; with more, **Show All** opens a window with all of them. **New Backgrounds** gets new images right away. When a timer is set, the **Change Every … Minutes** switch pauses or resumes it.
 6. Connect or disconnect a monitor, or change the arrangement in Settings → Displays. About a second later, every monitor gets a new image.
 

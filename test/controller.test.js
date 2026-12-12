@@ -18,7 +18,7 @@ describe('Controller', () => {
     beforeEach(() => {
         dir = tempDir();
         monitors = ONE;
-        settings = new FakeSettings({'folder': '/pics', 'interval': 0, 'paused': false, 'current': [], 'ignored': [], 'last-layout': ''});
+        settings = new FakeSettings({'folder': '/pics', 'interval': 0, 'paused': false, 'one-at-a-time': false, 'current': [], 'ignored': [], 'last-layout': ''});
         background = new FakeSettings({'picture-uri': 'file:///old.jpg', 'picture-uri-dark': 'file:///old.jpg', 'picture-options': 'zoom'});
         timer = new FakeTimer();
         calls = {list: [], compose: []};
@@ -287,6 +287,60 @@ describe('Controller', () => {
         await timer.fire(1000);
         expect(timer.pending.has(first)).toBeFalsy();
         expect(timer.delays()).toEqual([10 * 60 * 1000]);
+    });
+
+    describe('one at a time', () => {
+        const THREE = [mon(0), mon(1920), mon(3840)];
+        const MIN = 10 * 60 * 1000;
+        const replaced = () => calls.compose.at(-1)[4].flatMap((p, i) => p === null ? [i] : []);
+
+        beforeEach(async () => {
+            monitors = THREE;
+            listImpl = async () => ['/pics/a.jpg', '/pics/b.jpg', '/pics/c.jpg', '/pics/d.jpg', '/pics/e.jpg', '/pics/f.jpg'];
+            settings.values.interval = 10;
+            settings.values['one-at-a-time'] = true;
+            controller.start();
+            await timer.fire(1000);
+        });
+
+        it('changes one monitor per interval, in turn', async () => {
+            const turns = [];
+            for (let i = 0; i < 4; i++) {
+                await timer.fire(MIN);
+                turns.push(replaced());
+            }
+            expect(turns).toEqual([[0], [1], [2], [0]]);
+            expect(timer.delays()).toEqual([MIN]);
+        });
+
+        it('changes every monitor per interval when switched off', async () => {
+            settings.values['one-at-a-time'] = false;
+            await timer.fire(MIN);
+            expect(calls.compose.at(-1)[4]).toEqual([]);
+        });
+
+        it('starts over at the first monitor after a layout change', async () => {
+            await timer.fire(MIN);
+            await timer.fire(MIN);
+            monitors = [mon(0), mon(1920), mon(3840, 2560, 1440)];
+            controller.monitorsChanged();
+            await timer.fire(1000);
+            expect(calls.compose.at(-1)[4]).toEqual([]);
+            expect(timer.delays()).toEqual([MIN]);
+            await timer.fire(MIN);
+            expect(replaced()).toEqual([0]);
+        });
+
+        it('wraps around when monitors are removed', async () => {
+            await timer.fire(MIN);
+            await timer.fire(MIN);
+            await timer.fire(MIN);
+            monitors = [mon(0), mon(1920)];
+            settings.values['last-layout'] = signature(monitors);
+            settings.values.current = ['/pics/a.jpg', '/pics/b.jpg'];
+            await timer.fire(MIN);
+            expect(replaced()).toEqual([1]);
+        });
     });
 
     it('keeps the timed refresh going when a refresh fails', async () => {

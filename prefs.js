@@ -67,8 +67,15 @@ export default class BackdropsPreferences extends ExtensionPreferences {
         });
         settings.bind('interval', interval, 'value', Gio.SettingsBindFlags.DEFAULT);
 
+        const oneAtATime = new Adw.SwitchRow({
+            title: 'One monitor at a time',
+            subtitle: 'Each interval changes only the next monitor, in turn',
+        });
+        settings.bind('one-at-a-time', oneAtATime, 'active', Gio.SettingsBindFlags.DEFAULT);
+
         group.add(folderRow);
         group.add(interval);
+        group.add(oneAtATime);
         page.add(group);
         page.add(this._sourcesGroup(settings));
         page.add(this._ignoredGroup(window, settings));
