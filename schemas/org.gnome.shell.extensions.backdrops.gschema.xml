@@ -22,6 +22,11 @@
       <summary>Timed changes paused</summary>
       <description>When true, the refresh interval is ignored until resumed.</description>
     </key>
+    <key name="ignored" type="as">
+      <default>[]</default>
+      <summary>Ignored images</summary>
+      <description>Images that are never used as a background.</description>
+    </key>
     <key name="current" type="as">
       <default>[]</default>
       <summary>Current images</summary>

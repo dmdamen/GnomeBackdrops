@@ -62,10 +62,13 @@ if [ -n "${SCREENSHOT_DIR:-}" ]; then
   shot() { gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /org/gnome/Shell/Screenshot \
              --method org.gnome.Shell.Screenshot.ScreenshotArea $1 $2 $3 $4 false "$5" >/dev/null; }
   shot 0 0 2304 800 "$SCREENSHOT_DIR/desktop.png"
+  # Seed the ignore list (including a missing file) so the screenshot shows the thumbnails.
+  gs set ignored "[$(find "$HOME/Wallpapers" -type f | sort | head -3 | sed "s/.*/\"&\"/" | paste -sd,), \"/missing.jpg\"]"
   WAYLAND_DISPLAY=wayland-0 gnome-extensions prefs "$UUID"; sleep 3
   geom=$(ev "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === \"Gnome Backdrops\"); const r = w.get_frame_rect(); [r.x, r.y, r.width, r.height].join(\" \")")
   echo "prefs geometry: $geom"
   shot $geom "$SCREENSHOT_DIR/settings.png"
+  gs reset ignored
 fi
 stop_shell
 
@@ -80,13 +83,30 @@ IND="Main.panel.statusArea[\"$UUID\"]"
 EXTOBJ="Main.extensionManager.lookup(\"$UUID\").stateObj"
 item() { echo "$IND.menu._getMenuItems().find(i => i.label?.text?.startsWith(\"$1\"))"; }
 check "panel icon" "$(ev "$IND.first_child.icon_name")" preferences-desktop-wallpaper-symbolic
-check "current image in menu" "$(ev "$EXTOBJ._current._getMenuItems().map(i => i.label.text).join()")" "$(gs get current | sed -E "s|.*/||; s|[^a-z0-9.-]||g")"
+check "current image in menu" "$(ev "$EXTOBJ._current._getMenuItems().map(i => i.accessible_name).join()")" "$(gs get current | sed -E "s|.*/||; s|[^a-z0-9.-]||g")"
 check "timed switch hidden at interval 0" "$(ev "$(item Change).visible")" false
 ev "$(item "New Backgrounds").activate(null)" >/dev/null; sleep 2
 THIRD=$(wallpaper)
 check "menu refresh replaced wallpaper" "$( [ "$THIRD" != "$SECOND" ] && echo yes)" yes
 # 4 fixtures, shown 2 + 1 + 1: each exactly once, so a new round has started.
 check "every image shown once, new round" "$(gjs -c "print(JSON.parse(new TextDecoder().decode(imports.gi.GLib.file_get_contents(\"$HOME/.local/share/$UUID/shown.json\")[1])).length)")" 0
+IMG="$EXTOBJ._current._getMenuItems()[0]"
+BEFORE=$(gs get current)
+ev "$IMG.get_children().at(-2).emit(\"clicked\", 1)" >/dev/null; sleep 2
+check "reroll button replaced image" "$( [ "$(gs get current)" != "$BEFORE" ] && echo yes)" yes
+BEFORE=$(gs get current)
+ev "$IMG.get_children().at(-1).emit(\"clicked\", 1)" >/dev/null; sleep 2
+check "ignore button lists image" "$(gs get ignored)" "$BEFORE"
+check "ignored image replaced" "$( [ "$(gs get current)" != "$BEFORE" ] && echo yes)" yes
+check "menu shows thumbnail" "$(ev "$EXTOBJ._current._getMenuItems()[0].get_children()[1].get_theme_node().get_background_image() !== null")" true
+ev "$IND.menu.open(false); $IMG.get_children().at(-1).hover = true" >/dev/null; sleep 0.5
+check "ignore button tooltip" "$(ev "Main.uiGroup.get_children().filter(c => c.style_class === \"dash-label\" && c.visible).map(c => c.text).join()")" "Never show this image again"
+ev "$IMG.get_children().at(-1).hover = false; $IND.menu.close(false)" >/dev/null
+if [ -n "${SCREENSHOT_DIR:-}" ]; then
+  ev "$IND.menu.open(false)" >/dev/null; sleep 1
+  shot 0 0 1280 400 "$SCREENSHOT_DIR/menu.png"
+  ev "$IND.menu.close(false)" >/dev/null
+fi
 gs set interval 1
 check "timed switch shown" "$(ev "$(item Change).visible") $(ev "$(item Change).label.text")" "true Change Every 1 Minute"
 check "timed refresh scheduled" "$(ev "$EXTOBJ._controller._intervalId > 0")" true

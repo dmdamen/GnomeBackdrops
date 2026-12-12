@@ -70,6 +70,30 @@ describe('compose', () => {
         expectColour(pb, 200, 100, [255, 0, 0]);
     });
 
+    it('keeps the given image on a monitor and fills the others from the candidates', async () => {
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        const green = writeImage(`${dir}/green.png`, 10, 10, GREEN);
+        const {used} = await compose(plan, [green], out, null, [null, red]);
+        expect(used).toEqual([green, red]);
+        const pb = GdkPixbuf.Pixbuf.new_from_file(out);
+        expectColour(pb, 50, 50, [0, 255, 0]);
+        expectColour(pb, 200, 100, [255, 0, 0]);
+    });
+
+    it('replaces a kept image that fails to load', async () => {
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        const green = writeImage(`${dir}/green.png`, 10, 10, GREEN);
+        const {used, skipped} = await compose(plan, [green], out, null, [red, `${dir}/gone.png`]);
+        expect(used).toEqual([red, green]);
+        expect(skipped).toEqual([`${dir}/gone.png`]);
+    });
+
+    it('reuses a kept image when there are no candidates', async () => {
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        const {used} = await compose(plan, [], out, null, [red, null]);
+        expect(used).toEqual([red, red]);
+    });
+
     it('rejects when no image can be loaded', async () => {
         write(`${dir}/broken.png`, 'nope');
         const e = await expect(compose(plan, [`${dir}/broken.png`], out)).toReject();

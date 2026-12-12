@@ -2,7 +2,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {describe, it, expect, beforeEach, afterEach} from './harness.js';
 import {Controller, glibTimer} from '../lib/controller.js';
-import {canvasPlan} from '../lib/layout.js';
+import {canvasPlan, signature} from '../lib/layout.js';
 import {defaultFolder} from '../lib/folder.js';
 import {tempDir, rmrf, write} from './util.js';
 
@@ -33,6 +33,10 @@ class FakeSettings {
 
     set_boolean(k, v) {
         this._set(k, v);
+    }
+
+    get_strv(k) {
+        return this.values[k];
     }
 
     set_strv(k, v) {
@@ -108,15 +112,16 @@ describe('Controller', () => {
     beforeEach(() => {
         dir = tempDir();
         monitors = ONE;
-        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'interval': 0, 'paused': false, 'current': [], 'last-layout': ''});
+        settings = new FakeSettings({'folder': '/pics', 'recursive': true, 'interval': 0, 'paused': false, 'current': [], 'ignored': [], 'last-layout': ''});
         background = new FakeSettings({'picture-uri': 'file:///old.jpg', 'picture-uri-dark': 'file:///old.jpg', 'picture-options': 'zoom'});
         timer = new FakeTimer();
         calls = {list: [], compose: []};
         logs = [];
         listImpl = async () => ['/pics/a.jpg', '/pics/b.jpg', '/pics/c.jpg'];
-        composeImpl = async (plan, files, out) => {
+        composeImpl = async (plan, files, out, cancellable, keep = []) => {
             write(out, 'jpeg');
-            return {used: files.slice(0, plan.rects.length), skipped: []};
+            const fresh = [...files];
+            return {used: plan.rects.map((r, i) => keep[i] ?? fresh.shift()), skipped: []};
         };
         let clock = 1000;
         controller = new Controller({
@@ -289,6 +294,71 @@ describe('Controller', () => {
         expect(timer.pending.size).toBe(0);
         expect(calls.compose.length).toBe(1);
         expect(background.values['picture-uri']).toBe(Gio.File.new_for_path(`${dir}/wallpaper-1000.jpg`).get_uri());
+    });
+
+    it('rerolls only the chosen monitors', async () => {
+        monitors = TWO;
+        controller.start();
+        await timer.fire();
+        expect(settings.values.current).toEqual(['/pics/c.jpg', '/pics/b.jpg']);
+        await controller.reroll([1]);
+        const [, files, , , keep] = calls.compose[1];
+        expect(keep).toEqual(['/pics/c.jpg', null]);
+        expect(files).toEqual(['/pics/a.jpg', '/pics/b.jpg']);
+        expect(settings.values.current).toEqual(['/pics/c.jpg', '/pics/a.jpg']);
+    });
+
+    it('rerolls every monitor when the layout changed since the last wallpaper', async () => {
+        settings.values['last-layout'] = 'other';
+        settings.values.current = ['/pics/a.jpg'];
+        controller.start();
+        await controller.reroll([1]);
+        expect(calls.compose[0][4]).toEqual([]);
+    });
+
+    it('ignores an image and replaces it on every monitor that shows it', async () => {
+        monitors = TWO;
+        settings.values['last-layout'] = signature(TWO);
+        settings.values.current = ['/pics/a.jpg', '/pics/b.jpg'];
+        controller.start();
+        await controller.ignore(0);
+        expect(settings.values.ignored).toEqual(['/pics/a.jpg']);
+        const [, files, , , keep] = calls.compose[0];
+        expect(keep).toEqual([null, '/pics/b.jpg']);
+        expect(files).toEqual(['/pics/c.jpg']);
+        await controller.ignore(5);
+        expect(calls.compose.length).toBe(1);
+    });
+
+    it('combines a reroll with the one still running', async () => {
+        monitors = [mon(0), mon(1920), mon(3840)];
+        settings.values['last-layout'] = signature(monitors);
+        settings.values.current = ['/pics/a.jpg', '/pics/b.jpg', '/pics/c.jpg'];
+        const slow = deferred();
+        const realCompose = composeImpl;
+        composeImpl = () => slow.promise;
+        controller.start();
+        const first = controller.reroll([0]);
+        await null;
+        composeImpl = realCompose;
+        await controller.reroll([2]);
+        slow.reject(new Gio.IOErrorEnum({code: Gio.IOErrorEnum.CANCELLED, message: 'cancelled'}));
+        await first;
+        expect(calls.compose[1][4]).toEqual([null, '/pics/b.jpg', null]);
+        // A full refresh still running stays a full refresh.
+        composeImpl = () => slow.promise;
+        controller.refresh();
+        await null;
+        composeImpl = realCompose;
+        await controller.reroll([1]);
+        expect(calls.compose[3][4]).toEqual([]);
+    });
+
+    it('never uses ignored images', async () => {
+        settings.values.ignored = ['/pics/c.jpg', '/pics/b.jpg'];
+        controller.start();
+        await timer.fire();
+        expect(calls.compose[0][1]).toEqual(['/pics/a.jpg']);
     });
 
     it('schedules no timed refresh when the interval is 0', () => {

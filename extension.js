@@ -1,4 +1,5 @@
 // Gnome Backdrops: a new background image per monitor whenever the layout changes.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
@@ -42,7 +43,7 @@ export default class BackdropsExtension extends Extension {
         }));
         const menu = this._indicator.menu;
 
-        // The image on each monitor, left to right; click to open it.
+        // The image on each monitor, left to right.
         this._current = new PopupMenu.PopupMenuSection();
         menu.addMenuItem(this._current);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -65,16 +66,73 @@ export default class BackdropsExtension extends Extension {
 
     _updateCurrent() {
         this._current.removeAll();
-        for (const path of this._settings.get_strv('current')) {
-            this._current.addAction(GLib.path_get_basename(path), () => {
-                try {
-                    Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(),
-                        global.create_app_launch_context(0, -1));
-                } catch (e) {
-                    Main.notifyError(`Could not open ${GLib.path_get_basename(path)}`, e.message);
-                }
-            });
-        }
+        this._settings.get_strv('current').forEach((path, index) =>
+            this._current.addMenuItem(this._imageItem(path, index)));
+    }
+
+    // A preview of the image on monitor `index`, with buttons to reroll or ignore it.
+    // Clicking the row opens the image.
+    _imageItem(path, index) {
+        const name = GLib.path_get_basename(path);
+        const item = new PopupMenu.PopupBaseMenuItem();
+        const uri = Gio.File.new_for_path(path).get_uri();
+        item.add_child(new St.Widget({
+            style: `width: 128px; height: 72px; border-radius: 6px;
+                background-image: url("${uri.replace(/["\\]/g, '\\$&')}"); background-size: cover;`,
+        }));
+        item.accessible_name = name;
+        item.add_child(new St.Widget({x_expand: true}));
+        item.add_child(this._iconButton('view-refresh-symbolic', 'New image',
+            () => this._controller.reroll([index])));
+        item.add_child(this._iconButton('action-unavailable-symbolic', 'Never show this image again',
+            () => this._controller.ignore(index)));
+        item.connect('activate', () => {
+            try {
+                Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
+            } catch (e) {
+                Main.notifyError(`Could not open ${name}`, e.message);
+            }
+        });
+        return item;
+    }
+
+    // Keeps the menu open so several monitors can be changed in a row.
+    _iconButton(iconName, text, action) {
+        const button = new St.Button({
+            style_class: 'button',
+            style: 'padding: 6px; border-radius: 99px;',
+            accessible_name: text,
+            can_focus: true,
+            track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: iconName, icon_size: 16}),
+        });
+        button.connect('clicked', action);
+        this._addTooltip(button, text);
+        return button;
+    }
+
+    // St has no tooltips; show a dash-style label below `actor` while it is hovered or focused.
+    _addTooltip(actor, text) {
+        const tooltip = new St.Label({style_class: 'dash-label', text, visible: false});
+        Main.uiGroup.add_child(tooltip);
+        const update = () => {
+            tooltip.visible = actor.mapped && (actor.hover || actor.has_key_focus());
+            if (!tooltip.visible)
+                return;
+            Main.uiGroup.set_child_above_sibling(tooltip, null);
+            const [x, y] = actor.get_transformed_position();
+            const [, natWidth] = tooltip.get_preferred_width(-1);
+            const monitor = Main.layoutManager.findMonitorForActor(actor);
+            const left = Math.max(monitor.x, Math.min(x + (actor.width - natWidth) / 2,
+                monitor.x + monitor.width - natWidth));
+            tooltip.set_position(Math.round(left), Math.round(y + actor.height + 6));
+        };
+        actor.connect('notify::hover', update);
+        actor.connect('notify::mapped', update);
+        actor.connect('key-focus-in', update);
+        actor.connect('key-focus-out', update);
+        actor.connect('destroy', () => tooltip.destroy());
     }
 
     // Only offered when an interval is set.
