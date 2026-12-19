@@ -1,4 +1,5 @@
 // Discovers test/**/*.test.js, runs them, and exits non-zero on failure.
+import './stryker-env.js';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';

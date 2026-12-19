@@ -1,0 +1,11 @@
+{
+  "$schema": "/opt/js/node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": { "command": "gjs -m test/run.js" },
+  "mutate": ["lib/**/*.js"],
+  "tempDirName": ".stryker-tmp",
+  "concurrency": 3,
+  "reporters": ["clear-text"],
+  "clearTextReporter": { "allowColor": false, "logTests": false },
+  "thresholds": { "high": 100, "low": 100, "break": 100 }
+}

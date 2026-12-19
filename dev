@@ -10,6 +10,34 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 # Image loading goes through glycin, whose bwrap sandbox needs these to run nested.
 SANDBOX=(--security-opt seccomp=unconfined --security-opt label=disable)
 run() { podman run --rm --userns=keep-id "${SANDBOX[@]}" -v "$PWD":/src:Z -w /src "$@"; }
+
+lint() { run "$IMAGE" /node_modules/.bin/eslint .; }
+
+# Stryker plants one small bug at a time in lib/ and fails when the tests still pass:
+# every surviving mutant is code no test guards. Timeouts count as caught.
+# mutants [FILE...] runs all of them (or just FILE...); mutants --diff only the lines
+# changed since HEAD (part of ./dev check).
+mutants() {
+    local args=()
+    if [[ ${1:-} == --diff ]]; then
+        local ranges
+        ranges=$({ git diff -U0 HEAD -- 'lib/*.js'
+                   git ls-files --others --exclude-standard -- 'lib/*.js' | while read -r f; do
+                       git diff -U0 --no-index /dev/null "$f" || true
+                   done; } | awk '
+            /^\+\+\+ b\// { file = substr($0, 7) }
+            /^@@/ {
+                split($3, a, ","); first = substr(a[1], 2); n = (a[2] == "" ? 1 : a[2])
+                if (n > 0) { printf "%s%s:%d-%d", sep, file, first, first + n - 1; sep = "," }
+            }')
+        if [[ -z $ranges ]]; then echo "mutants: no changes in lib since HEAD"; return; fi
+        args=(--mutate "$ranges")
+    elif (($#)); then
+        local IFS=,; args=(--mutate "$*")
+    fi
+    run "$IMAGE" /node_modules/.bin/stryker run stryker.config.json "${args[@]}"
+}
+
 need_image() { [ -n "$(podman images -q "$IMAGE")" ] || podman build -t "$IMAGE" -f Containerfile .; }
 need_shell() { need_image; [ -n "$(podman images -q "$SHELL_IMAGE")" ] || podman build -t "$SHELL_IMAGE" -f Containerfile.shell .; }
 
@@ -44,5 +72,8 @@ case "${1:-}" in
     ln -sfn "$PWD" "$DATA/gnome-shell/extensions/$UUID"
     echo "Installed. Log out and back in (Wayland), then: gnome-extensions enable $UUID" ;;
   logs)        exec journalctl -f -o cat /usr/bin/gnome-shell ;;
-  *) echo "usage: ./dev {build-image|test|coverage|smoke|screenshots|schemas|pack|install|logs}" >&2; exit 2 ;;
+  lint)        need_image; lint ;;
+  mutants)     need_image; shift; mutants "$@" ;;
+  check)       need_image; lint && "$0" coverage && mutants --diff ;;
+  *) echo "usage: ./dev {build-image|test|coverage|lint|mutants [--diff|FILE...]|check|smoke|screenshots|schemas|pack|install|logs}" >&2; exit 2 ;;
 esac

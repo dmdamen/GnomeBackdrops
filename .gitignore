@@ -1,3 +1,5 @@
 coverage/
 *.zip
 schemas/gschemas.compiled
+.stryker-tmp/
+reports/

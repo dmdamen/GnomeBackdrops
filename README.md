@@ -84,6 +84,9 @@ All tooling runs inside podman containers; nothing is installed on the host.
 ```bash
 ./dev test          # unit tests (gjs)
 ./dev coverage      # tests + line coverage report, fails below 95%
+./dev lint          # ESLint (GNOME Shell code style)
+./dev mutants       # mutation testing of lib/ (Stryker); --diff for changes since HEAD
+./dev check         # lint + coverage + mutants --diff: run before every commit
 ./dev smoke         # headless GNOME Shell with virtual monitors: 2 → 1 monitor
 ./dev screenshots   # regenerate the README screenshots
 ./dev install       # symlink into ~/.local/share/gnome-shell/extensions

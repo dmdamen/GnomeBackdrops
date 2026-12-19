@@ -104,7 +104,8 @@ export default class BackdropsExtension extends Extension {
             () => this._controller.ignore(index)));
         item.connect('activate', () => {
             try {
-                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), global.create_app_launch_context(0, -1));
+                const uri = Gio.File.new_for_path(path).get_uri();
+                Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
             } catch (e) {
                 Main.notifyError(`Could not open ${name}`, e.message);
             }
