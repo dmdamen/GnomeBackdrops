@@ -1,7 +1,8 @@
 import Gio from 'gi://Gio';
+import Soup from 'gi://Soup?version=3.0';
 import GLib from 'gi://GLib';
 import {describe, it, expect, beforeEach, afterEach} from './harness.js';
-import {Downloader} from '../lib/downloader.js';
+import {Downloader, soupFetch} from '../lib/downloader.js';
 import {listImages} from '../lib/scanner.js';
 import {tempDir, rmrf, writeImage} from './util.js';
 import {FakeSettings, FakeTimer, deferred} from './fakes.js';
@@ -150,6 +151,33 @@ describe('Downloader', () => {
         expect(runs).toBe(2);
     });
 
+    it('can be stopped before it starts', () => {
+        downloader.stop();
+        expect(timer.pending.size).toBe(0);
+    });
+
+    it('stop() stops listening for setting changes', async () => {
+        await downloader.start();
+        downloader.stop();
+        let runs = 0;
+        downloader.run = () => runs++;
+        settings.set_strv('sources', ['test']);
+        settings._set('folder', `${dir}/other`);
+        settings.set_int64('next-download', 0);
+        expect(runs).toBe(0);
+        expect(timer.pending.size).toBe(0);
+    });
+
+    it('stops quietly and keeps the image when thumbnailing is cancelled', async () => {
+        downloader.thumbnail = async () => {
+            throw new Gio.IOErrorEnum({code: Gio.IOErrorEnum.CANCELLED, message: 'cancelled'});
+        };
+        await downloader.start();
+        expect(ls(`${dir}/pics/Test`)).toEqual(['a.jpg']);
+        expect(fetched).toEqual(['https://list', 'https://img/a.jpg']);
+        expect(logs).toEqual([]);
+    });
+
     it('stop() cancels a download in progress and the timer', async () => {
         const slow = deferred();
         responses['https://img/a.jpg'] = slow.promise;
@@ -161,5 +189,37 @@ describe('Downloader', () => {
         await running;
         expect(ls(`${dir}/pics/Test`)).toEqual([]);
         expect(logs).toEqual([]);
+    });
+});
+
+describe('soupFetch', () => {
+    let server, base, session, seen;
+    beforeEach(() => {
+        server = new Soup.Server();
+        server.add_handler('/', (_srv, msg, path) => {
+            seen = msg.get_method();
+            msg.set_status(Number(path.slice(1)), null);
+            msg.set_response('text/plain', Soup.MemoryUse.COPY, new TextEncoder().encode('body'));
+        });
+        server.listen_local(0, Soup.ServerListenOptions.IPV4_ONLY);
+        base = server.get_uris()[0].to_string().replace(/\/$/, '');
+        session = new Soup.Session({timeout: 5});
+    });
+    afterEach(() => {
+        session.abort();
+        server.disconnect();
+    });
+
+    it('GETs the url and resolves to the body on 200', async () => {
+        const body = await soupFetch(session)(`${base}/200`, null);
+        expect(new TextDecoder().decode(body.toArray())).toBe('body');
+        expect(seen).toBe('GET');
+    });
+
+    it('rejects on any other status, naming the url', async () => {
+        for (const status of [204, 300, 404]) {
+            const e = await expect(soupFetch(session)(`${base}/${status}`, null)).toReject();
+            expect(e.message).toBe(`${base}/${status}: HTTP ${status}`);
+        }
     });
 });

@@ -2,7 +2,8 @@ import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {describe, it, expect, beforeEach, afterEach} from './harness.js';
 import {compose} from '../lib/composer.js';
-import {tempDir, rmrf, write, writeImage, pixel} from './util.js';
+import {tempDir, rmrf, write, writeImage, pixel, openFds} from './util.js';
+import GLib from 'gi://GLib';
 
 const RED = 0xff0000ff, GREEN = 0x00ff00ff, BLUE = 0x0000ffff;
 
@@ -94,6 +95,72 @@ describe('compose', () => {
         expect(used).toEqual([red, red]);
     });
 
+    it('turns camera photos the way their EXIF orientation says', async () => {
+        // 40x20, blue left and red right, tagged "rotate 90° clockwise": shown 20x40, blue on top.
+        const src = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, false, 8, 40, 20);
+        src.fill(BLUE);
+        src.new_subpixbuf(20, 0, 20, 20).fill(RED);
+        const [, jpeg] = src.save_to_bufferv('jpeg', ['quality'], ['95']);
+        const exif = [0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8,
+            0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+        const photo = `${dir}/photo.jpg`;
+        GLib.file_set_contents(photo, new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, exif.length + 2,
+            ...exif, ...jpeg.slice(2)]));
+        await compose({width: 20, height: 40, rects: [{x: 0, y: 0, width: 20, height: 40}]}, [photo], out);
+        const pb = GdkPixbuf.Pixbuf.new_from_file(out);
+        expectColour(pb, 5, 5, [0, 0, 255]);
+        expectColour(pb, 5, 35, [255, 0, 0]);
+    });
+
+    it('overwrites the output in an existing folder without a backup, as JPEG quality 92', async () => {
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        await compose(plan, [red], out);
+        await compose(plan, [red], out);
+        const names = [];
+        const en = Gio.File.new_for_path(`${dir}/out`).enumerate_children('standard::name', 0, null);
+        for (let info; (info = en.next_file(null));)
+            names.push(info.get_name());
+        expect(names).toEqual(['wallpaper.jpg']);
+        // Last entry of the luminance quantisation table: 99 at quality 50, 16 at quality 92.
+        const bytes = GLib.file_get_contents(out)[1];
+        const dqt = bytes.findIndex((b, i) => b === 0xff && bytes[i + 1] === 0xdb);
+        expect(bytes[dqt + 5 + 63]).toBe(16);
+    });
+
+    it('closes every file it opens', async () => {
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        write(`${dir}/broken.png`, 'not an image');
+        await compose(plan, [red], out);
+        const before = openFds();
+        await compose(plan, [`${dir}/broken.png`, red], out);
+        expect(openFds()).toBe(before);
+    });
+
+    it('only loads as many candidates as there are monitors', async () => {
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        const green = writeImage(`${dir}/green.png`, 10, 10, GREEN);
+        const {skipped} = await compose(plan, [red, green, `${dir}/broken.png`], out);
+        expect(skipped).toEqual([]);
+    });
+
+    it('reuses images in turn when there are fewer than monitors', async () => {
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        const green = writeImage(`${dir}/green.png`, 10, 10, GREEN);
+        const rects = [0, 1, 2, 3].map(i => ({x: i * 100, y: 0, width: 100, height: 100}));
+        const four = {width: 400, height: 100, rects};
+        const {used} = await compose(four, [red, green], out);
+        expect(used).toEqual([red, green, red, green]);
+    });
+
+    it('logs each file it skips', async () => {
+        write(`${dir}/broken.png`, 'not an image');
+        const red = writeImage(`${dir}/red.png`, 10, 10, RED);
+        const logs = [];
+        await compose(plan, [`${dir}/broken.png`, red], out, null, [], {warn: m => logs.push(m)});
+        expect(logs.length).toBe(1);
+        expect(logs[0].startsWith(`Backdrops: skipping ${dir}/broken.png: `)).toBeTruthy();
+    });
+
     it('rejects when no image can be loaded', async () => {
         write(`${dir}/broken.png`, 'nope');
         const e = await expect(compose(plan, [`${dir}/broken.png`], out)).toReject();
@@ -105,7 +172,8 @@ describe('compose', () => {
         const red = writeImage(`${dir}/red.png`, 10, 10, RED);
         const c = new Gio.Cancellable();
         c.cancel();
-        await expect(compose(plan, [red], out, c)).toReject();
+        const e = await expect(compose(plan, [red], out, c)).toReject();
+        expect(e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)).toBeTruthy();
         expect(Gio.File.new_for_path(out).query_exists(null)).toBeFalsy();
     });
 });

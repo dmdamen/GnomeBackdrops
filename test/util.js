@@ -1,6 +1,17 @@
 // Test helpers: temp dirs and generated fixture images.
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf';
+
+/** How many files this process has open (to catch streams that are never closed). */
+export function openFds() {
+    const en = Gio.File.new_for_path('/proc/self/fd').enumerate_children('standard::name', 0, null);
+    let n = 0;
+    while (en.next_file(null))
+        n++;
+    en.close(null);
+    return n;
+}
 
 export function tempDir() {
     return GLib.dir_make_tmp('backdrops-test-XXXXXX');

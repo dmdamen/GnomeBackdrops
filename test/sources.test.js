@@ -19,6 +19,7 @@ describe('parseBing', () => {
             {urlbase: '//evil.example/th?id=OHR.A_B'},
             {urlbase: '/th?id=OHR.A/B_EN-US1'},
             {urlbase: 42},
+            {urlbase: '/th?id=OHR.A_B&x=1'},
             null,
             {},
         ]});
@@ -57,6 +58,7 @@ describe('parseWallhaven', () => {
             {path: 'https://w.wallhaven.cc/full/ab/../wallhaven-ab12cd.jpg'},
             {path: 'https://w.wallhaven.cc/full/ab/wallhaven-ab12cd.jpg/../../x.jpg'},
             {path: 'https://w.wallhaven.cc/full/ab/wallhaven-ab12cd.gif'},
+            {path: 'xhttps://w.wallhaven.cc/full/ab/wallhaven-ab12cd.jpg'},
             {path: 42},
             null,
             {},
@@ -83,5 +85,7 @@ describe('parseWallhaven', () => {
 describe('SOURCES', () => {
     it('registers Bing and Wallhaven', () => {
         expect(SOURCES.map(s => [s.id, s.name])).toEqual([['bing', 'Bing'], ['wallhaven', 'Wallhaven']]);
+        expect(SOURCES[0].url).toBe('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8');
+        expect(SOURCES[1].url).toBe('https://wallhaven.cc/api/v1/search?categories=100&purity=100&atleast=3840x2160&ratios=landscape&sorting=toplist&topRange=1M');
     });
 });

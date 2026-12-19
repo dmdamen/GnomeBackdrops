@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import {describe, it, expect, beforeEach, afterEach} from './harness.js';
 import {listImages} from '../lib/scanner.js';
-import {tempDir, rmrf, write, writeImage} from './util.js';
+import {tempDir, rmrf, write, writeImage, openFds} from './util.js';
 
 describe('listImages', () => {
     let dir;
@@ -22,6 +22,18 @@ describe('listImages', () => {
         expect(files.sort()).toEqual([
             `${dir}/a.png`, `${dir}/b.jpg`, `${dir}/sub/c.png`, `${dir}/sub/deeper/d.png`,
         ]);
+    });
+
+    it('skips links that point nowhere', async () => {
+        Gio.File.new_for_path(`${dir}/gone.jpg`).make_symbolic_link('/nonexistent/x.jpg', null);
+        expect((await listImages(dir)).includes(`${dir}/gone.jpg`)).toBeFalsy();
+    });
+
+    it('closes the folders it reads', async () => {
+        await listImages(dir);
+        const before = openFds();
+        await listImages(dir);
+        expect(openFds()).toBe(before);
     });
 
     it('rejects when the folder does not exist', async () => {

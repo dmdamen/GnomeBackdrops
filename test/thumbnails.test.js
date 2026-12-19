@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {describe, it, expect, beforeEach, afterEach} from './harness.js';
 import {loadThumbnail, thumbnailPath, thumbnailUri, SIZE} from '../lib/thumbnails.js';
-import {tempDir, rmrf, write, writeImage} from './util.js';
+import {tempDir, rmrf, write, writeImage, openFds} from './util.js';
 
 describe('loadThumbnail', () => {
     let dir, cache, image, uri;
@@ -49,6 +49,30 @@ describe('loadThumbnail', () => {
         const pixbuf = await loadThumbnail(image, null, cache);
         expect(pixbuf.get_width()).toBe(SIZE);
         expect(GdkPixbuf.Pixbuf.new_from_file(path).get_option('tEXt::Thumb::MTime')).toBe(mtimeOf(image));
+    });
+
+    it('replaces a thumbnail made for another file', async () => {
+        const path = thumbnailPath(uri, cache);
+        writeImage(path, 10, 10, 0x0000ffff);
+        GdkPixbuf.Pixbuf.new_from_file(path)
+            .savev(path, 'png', ['tEXt::Thumb::URI', 'tEXt::Thumb::MTime'], ['file:///other.png', mtimeOf(image)]);
+        const pixbuf = await loadThumbnail(image, null, cache);
+        expect(pixbuf.get_width()).toBe(SIZE);
+    });
+
+    it('closes the files it reads', async () => {
+        await loadThumbnail(image, null, cache);
+        const before = openFds();
+        await loadThumbnail(image, null, cache);
+        expect(openFds()).toBe(before);
+    });
+
+    it('logs when the cache is not writable', async () => {
+        const logs = [];
+        write(`${dir}/file-not-dir`, 'x');
+        await loadThumbnail(image, null, `${dir}/file-not-dir`, {warn: m => logs.push(m)});
+        expect(logs.length).toBe(1);
+        expect(logs[0].startsWith(`Backdrops: could not cache thumbnail for ${image}: `)).toBeTruthy();
     });
 
     it('still returns the thumbnail when the cache is not writable', async () => {

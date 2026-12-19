@@ -146,14 +146,19 @@ describe('Controller', () => {
 
     it('deletes earlier wallpapers it made, keeping other files', async () => {
         write(`${dir}/wallpaper-1.jpg`);
+        write(`${dir}/wallpaper-12.jpg`);
         write(`${dir}/keep.txt`);
+        write(`${dir}/old-wallpaper-1.jpg`);
+        write(`${dir}/wallpaper-1.jpg.bak`);
+        write(`${dir}/wallpaper-x.jpg`);
         controller.start();
         await timer.fire();
         const names = [];
         const en = Gio.File.new_for_path(dir).enumerate_children('standard::name', 0, null);
         for (let info; (info = en.next_file(null));)
             names.push(info.get_name());
-        expect(names.sort()).toEqual(['keep.txt', 'shown.json', 'wallpaper-1000.jpg']);
+        expect(names.sort()).toEqual(['keep.txt', 'old-wallpaper-1.jpg', 'shown.json', 'wallpaper-1.jpg.bak',
+            'wallpaper-1000.jpg', 'wallpaper-x.jpg']);
     });
 
     it('cancels a running refresh when the layout changes again, even back to the stored one', async () => {
@@ -331,6 +336,15 @@ describe('Controller', () => {
             expect(replaced()).toEqual([0]);
         });
 
+        it('keeps taking turns after a moment without monitors', async () => {
+            const three = monitors;
+            monitors = [];
+            await timer.fire(MIN);
+            monitors = three;
+            await timer.fire(MIN);
+            expect(replaced().length).toBe(1);
+        });
+
         it('wraps around when monitors are removed', async () => {
             await timer.fire(MIN);
             await timer.fire(MIN);
@@ -431,6 +445,121 @@ describe('Controller', () => {
         settings.set_uint('interval', 20);
         settings.set_boolean('paused', true);
         expect(timer.pending.size).toBe(0);
+    });
+
+    it('can be stopped before it starts', () => {
+        controller.stop();
+        expect(timer.pending.size).toBe(0);
+    });
+
+    it('reroll replaces a pending layout check', async () => {
+        controller.start();
+        await timer.fire(1000);
+        controller.monitorsChanged();
+        await controller.reroll([0]);
+        expect(timer.delays()).toEqual([]);
+    });
+
+    it('reroll without a pending check removes no timer', async () => {
+        controller.start();
+        await timer.fire(1000);
+        const removed = [];
+        timer.remove = id => removed.push(id);
+        await controller.reroll([0]);
+        expect(removed).toEqual([]);
+    });
+
+    it('stop() disconnects every setting it listens to', () => {
+        controller.start();
+        controller.stop();
+        expect(settings.handlers.size).toBe(0);
+    });
+
+    it('ignoring an image keeps the images on the other monitors', async () => {
+        monitors = TWO;
+        settings.values['last-layout'] = signature(TWO);
+        settings.values.current = ['/pics/a.jpg', '/pics/b.jpg'];
+        controller.start();
+        await controller.ignore(0);
+        expect(calls.compose.at(-1)[4]).toEqual([null, '/pics/b.jpg']);
+    });
+
+    it('does nothing for a forced refresh without monitors', async () => {
+        monitors = [];
+        controller.start();
+        await controller.refresh();
+        expect(calls.compose).toEqual([]);
+        expect(logs).toEqual([]);
+    });
+
+    it('stays quiet when a cancelled check fails', async () => {
+        const slow = deferred();
+        composeImpl = () => slow.promise;
+        controller.start();
+        const first = controller.refresh();
+        await null;
+        await null;
+        controller.stop();
+        slow.reject(new Error('stopped'));
+        await first;
+        expect(logs).toEqual([]);
+    });
+
+    it('rerolls every monitor when the stored images do not match the monitor count', async () => {
+        monitors = TWO;
+        settings.values['last-layout'] = signature(TWO);
+        settings.values.current = ['/pics/a.jpg'];
+        controller.start();
+        await controller.reroll([1]);
+        expect(calls.compose[0][4]).toEqual([]);
+    });
+
+    it('an old check finishing late does not forget a newer reroll', async () => {
+        monitors = [mon(0), mon(1920), mon(3840)];
+        settings.values['last-layout'] = signature(monitors);
+        settings.values.current = ['/pics/a.jpg', '/pics/b.jpg', '/pics/c.jpg'];
+        const pending = [];
+        const realCompose = composeImpl;
+        composeImpl = () => {
+            const d = deferred();
+            pending.push(d);
+            return d.promise;
+        };
+        controller.start();
+        const first = controller.reroll([0]);
+        await null;
+        const second = controller.reroll([1]);
+        await null;
+        // The first (cancelled) check ends while the second still runs.
+        pending[0].resolve({used: [], skipped: []});
+        await first;
+        composeImpl = realCompose;
+        const third = controller.reroll([2]);
+        pending[1].resolve({used: [], skipped: []});
+        await second;
+        await third;
+        expect(calls.compose.at(-1)[4]).toEqual([null, null, null]);
+    });
+
+    it('a reroll during a full refresh stays a full refresh', async () => {
+        monitors = TWO;
+        settings.values['last-layout'] = signature(TWO);
+        settings.values.current = ['/pics/a.jpg', '/pics/b.jpg'];
+        controller.start();
+        const full = controller.refresh();
+        await controller.reroll([1]);
+        await full;
+        expect(calls.compose.at(-1)[4]).toEqual([]);
+    });
+
+    it('does not list an image twice when ignoring it again', async () => {
+        monitors = TWO;
+        settings.values['last-layout'] = signature(TWO);
+        settings.values.current = ['/pics/a.jpg', '/pics/b.jpg'];
+        settings.values.ignored = ['/pics/a.jpg'];
+        controller.start();
+        await controller.ignore(0);
+        expect(settings.values.ignored).toEqual(['/pics/a.jpg']);
     });
 
     it('stop removes a pending check and cancels a running one', async () => {

@@ -15,6 +15,11 @@ describe('signature', () => {
         expect(b).toBe(a);
     });
 
+    it('orders monitors in a column from top to bottom', () => {
+        expect(signature([mon(0, 1080, 1920, 1080), mon(0, 2160, 1920, 1080), mon(0, 0, 1920, 1080)]))
+            .toBe('1920x1080+0+0@1;1920x1080+0+1080@1;1920x1080+0+2160@1');
+    });
+
     it('differs when the monitor count or geometry changes', () => {
         const one = signature([mon(0, 0, 1920, 1080)]);
         const two = signature([mon(0, 0, 1920, 1080), mon(1920, 0, 1920, 1080)]);
@@ -30,6 +35,10 @@ describe('canvasPlan', () => {
             width: 1920, height: 1080,
             rects: [{x: 0, y: 0, width: 1920, height: 1080}],
         });
+    });
+
+    it('shifts a layout that starts below the origin up to zero', () => {
+        expect(canvasPlan([mon(0, 100, 1920, 1080), mon(1920, 300, 1920, 1080)]).rects.map(r => r.y)).toEqual([0, 200]);
     });
 
     it('spans the bounding box and shifts negative origins to zero', () => {
