@@ -4,6 +4,7 @@
   "commandRunner": { "command": "gjs -m test/run.js" },
   "mutate": ["lib/**/*.js"],
   "tempDirName": ".stryker-tmp",
+  "ignorePatterns": ["coverage", "screenshots", "docs", "*.zip"],
   "concurrency": 3,
   "reporters": ["clear-text"],
   "clearTextReporter": { "allowColor": false, "logTests": false },
